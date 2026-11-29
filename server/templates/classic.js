@@ -14,6 +14,40 @@ const PAGE = {
   paddingLeft: 60,
 };
 
+const buildDesignOverrideCss = (resume) => {
+  const overrides = resume.designOverrides ?? {};
+  const fontFamily = overrides.fontFamily ?? 'Inter';
+  const fontSize = overrides.fontSize ?? 10;
+  const lineHeight = overrides.lineHeight ?? 1.2;
+  const sectionSpacing = overrides.sectionSpacing ?? 14;
+  const itemSpacing = overrides.itemSpacing ?? 8;
+  const sidebarWidth = overrides.sidebarWidth ?? 40;
+  const columnGap = overrides.columnGap ?? 24;
+
+  return `
+:root {
+  --resume-font-body: '${fontFamily}', Arial, sans-serif;
+  --resume-font-size: ${fontSize}px;
+  --resume-line-height: ${lineHeight};
+  --resume-space-section: ${sectionSpacing}px;
+  --resume-space-item: ${itemSpacing}px;
+  --resume-sidebar-width: ${sidebarWidth}%;
+  --resume-column-gap: ${columnGap}px;
+}`;
+};
+
+const getPageStyle = (layoutPlan) => {
+  const page = layoutPlan?.page;
+  const width = page?.width ?? PAGE.widthPx;
+  const height = page?.height ?? PAGE.heightPx;
+  const padding = page?.padding;
+  const top = padding?.top ?? PAGE.paddingTop;
+  const right = padding?.right ?? PAGE.paddingRight;
+  const bottom = padding?.bottom ?? PAGE.paddingBottom;
+  const left = padding?.left ?? PAGE.paddingLeft;
+  return `width:${width}px; min-height:${height}px; padding:${top}px ${right}px ${bottom}px ${left}px; box-sizing:border-box; background:white; margin:0 auto; page-break-after:always;`;
+};
+
 const usableHeight = PAGE.heightPx - PAGE.paddingTop - PAGE.paddingBottom;
 
 // ── Content normalization ────────────────────────────────────────────────────
@@ -134,11 +168,15 @@ const renderProjects = (items = []) => items.filter((item) => item.show).map((it
   return `${index > 0 ? separator : ''}${body}`;
 }).join('');
 
-const renderSocial = (items = []) => items.map((item, index) => `
+const renderSocialItem = (item) => `
   <div class="itemObject">
-    <div class="socialIconContainer">${icon(item.icon)}<p>${escapeHtml(item.name)}</p></div>
-    <div class="linkField"><span>${escapeHtml(item.link)}</span></div>
-  </div>${index < items.length - 1 ? separator : ''}`).join('');
+    <div class="socialIconContainer">${icon(item.icon)}<div class="linkField"><p>${escapeHtml(item.name)}</p><span>${escapeHtml(item.link)}</span></div></div>
+  </div>`;
+
+const renderSocial = (items = []) => items
+  .filter((item) => item.name || item.link)
+  .map((item, index) => `${index > 0 ? separator : ''}${renderSocialItem(item)}`)
+  .join('');
 
 const renderEducation = (items = []) => items.filter((item) => item.show).map((item) => `
   <div class="itemObject educationItem">
@@ -372,6 +410,9 @@ const buildBlockMap = (resume) => {
     map.set('experience-heading', `<div class="resumeExperienceSection"><div class="sectionHeading"><h2>Experience</h2></div></div>`);
     content.experienceSection.forEach((item, itemIndex) => {
       const bullets = item.description?.length ? item.description : [''];
+      if (itemIndex > 0) {
+        map.set(`experience-${item.id}-separator`, separator);
+      }
       bullets.forEach((bullet, i) => {
         const headerHtml = i === 0 ? `
           ${item.designation ? `<h3>${escapeHtml(item.designation)}</h3>` : ''}
@@ -384,9 +425,8 @@ const buildBlockMap = (resume) => {
         // Semantic blocks: `${id}-head` carries header + first bullet (atomic);
         // `${id}-bullet-N` (N ≥ 1) carries flowing bullets only.
         const blockId = i === 0 ? `${item.id}-head` : `${item.id}-bullet-${i}`;
-        const separatorHtml = itemIndex > 0 && i === 0 ? separator : '';
         const entryClass = i === 0 ? 'resumeExperienceEntry' : 'resumeExperienceBullet';
-        map.set(blockId, `${separatorHtml}<div class="resumeExperienceSection ${entryClass}"><div class="itemObject resumeItemFragment" data-layout-block="${escapeHtml(blockId)}" data-source-id="${escapeHtml(item.id)}">${headerHtml}<ul><li>${escapeHtml(bullet)}</li></ul></div></div>`);
+        map.set(blockId, `<div class="resumeExperienceSection ${entryClass}"><div class="itemObject resumeItemFragment" data-layout-block="${escapeHtml(blockId)}" data-source-id="${escapeHtml(item.id)}">${headerHtml}<ul><li>${escapeHtml(bullet)}</li></ul></div></div>`);
       });
     });
   }
@@ -397,13 +437,15 @@ const buildBlockMap = (resume) => {
     const visibleProjects = content.projectsSection.filter((item) => item.show);
     visibleProjects.forEach((item, visibleIndex) => {
       const bullets = item.description?.length ? item.description : [''];
+      if (visibleIndex > 0) {
+        map.set(`projects-${item.id}-separator`, separator);
+      }
       bullets.forEach((bullet, i) => {
-        const separatorHtml = visibleIndex > 0 && i === 0 ? separator : '';
         const headerHtml = i === 0 ? `
           <h3>${escapeHtml(item.title)}</h3>
           <div class="linkField"><a target="_blank" href="${escapeHtml(item.link)}"><i class="fa-solid fa-link fa-xs"></i>${escapeHtml(item.link)}</a></div>` : '';
         const blockId = i === 0 ? `${item.id}-head` : `${item.id}-bullet-${i}`;
-        map.set(blockId, `${separatorHtml}<div class="resumeProjectsSection ${i === 0 ? 'resumeProjectsEntry' : 'resumeProjectsBullet'}"><div class="itemObject resumeItemFragment" data-layout-block="${escapeHtml(blockId)}" data-source-id="${escapeHtml(item.id)}">${headerHtml}<ul><li>${escapeHtml(bullet)}</li></ul></div></div>`);
+        map.set(blockId, `<div class="resumeProjectsSection ${i === 0 ? 'resumeProjectsEntry' : 'resumeProjectsBullet'}"><div class="itemObject resumeItemFragment" data-layout-block="${escapeHtml(blockId)}" data-source-id="${escapeHtml(item.id)}">${headerHtml}<ul><li>${escapeHtml(bullet)}</li></ul></div></div>`);
       });
     });
   }
@@ -413,9 +455,14 @@ const buildBlockMap = (resume) => {
 
   // Social
   map.set('social-heading', `<div class="resumeFindMeOnlineSection"><div class="sectionHeading"><h2>Find Me Online</h2></div></div>`);
-  content.socialSection.forEach((item, i) => {
-    const sep = i < content.socialSection.length - 1 ? separator : '';
-    map.set(`social-${i}`, `<div class="resumeFindMeOnlineSection"><div class="itemObject"><div class="socialIconContainer">${icon(item.icon)}<p>${escapeHtml(item.name)}</p></div><div class="linkField"><span>${escapeHtml(item.link)}</span></div></div></div>${sep}`);
+  const visibleSocialItems = content.socialSection.flatMap((item, index) =>
+    item.name || item.link ? [{ item, index }] : [],
+  );
+  visibleSocialItems.forEach(({ item, index }, visibleIndex) => {
+    if (visibleIndex > 0) {
+      map.set(`social-${index}-separator`, separator);
+    }
+    map.set(`social-${index}`, `<div class="resumeFindMeOnlineSection">${renderSocialItem(item)}</div>`);
   });
 
   // Education
@@ -457,7 +504,8 @@ const renderResumeDocument = (resume, layoutPlan) => {
       </div>
     </div>`;
 
-  const pageStyle = `width:${PAGE.widthPx}px; min-height:${PAGE.heightPx}px; padding:${PAGE.paddingTop}px ${PAGE.paddingRight}px ${PAGE.paddingBottom}px ${PAGE.paddingLeft}px; box-sizing:border-box; background:white; margin:0 auto; page-break-after:always;`;
+  const pageStyle = getPageStyle(layoutPlan);
+  const css = `${CLASSIC_CSS}\n${buildDesignOverrideCss(resume)}`;
 
   // ── Plan-driven rendering (exact parity with client DOM measurements) ──────
   if (layoutPlan && Array.isArray(layoutPlan.pages) && layoutPlan.pages.length > 0) {
@@ -517,7 +565,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
       pages[pages.length - 1] = pages[pages.length - 1].replace('page-break-after:always', 'page-break-after:auto');
     }
 
-    return { html: pages.join('\n'), css: CLASSIC_CSS };
+    return { html: pages.join('\n'), css };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -584,7 +632,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
       pages[pages.length - 1] = pages[pages.length - 1].replace('page-break-after:always', 'page-break-after:auto');
     }
 
-    return { html: pages.join('\n'), css: CLASSIC_CSS };
+    return { html: pages.join('\n'), css };
   };
 
   return renderLegacyFallback();

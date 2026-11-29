@@ -18,7 +18,7 @@
  */
 
 import './professional.css';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type CSSProperties, type ReactNode } from 'react';
 import EditableLink from '../editableTags/editableLink/editableLink';
 import EditableText from '../editableTags/editableText/editableText';
 import { ResumePage, ResumeRegion } from './layoutComponents';
@@ -34,6 +34,7 @@ import {
   type EducationSection,
   type TrainingCoursesSection,
   type AchievementsSection,
+  type ResumeDesignOverrides,
 } from './resumeModel';
 import {
   professionalTemplate,
@@ -517,10 +518,18 @@ const professionalAdapterImpl: ResumeTemplateAdapter = {
     ];
   },
 
-  renderPage(page, headerBlock, pageDefinition = professionalTemplate.page) {
+  renderPage(page, headerBlock, pageDefinition = professionalTemplate.page, designOverrides?: ResumeDesignOverrides) {
+    const designStyle: CSSProperties = {
+      ['--resume-font-body' as string]: `'${designOverrides?.fontFamily ?? 'Inter'}', Arial, sans-serif`,
+      ['--resume-font-size' as string]: `${designOverrides?.fontSize ?? 10}px`,
+      ['--resume-line-height' as string]: String(designOverrides?.lineHeight ?? 1.25),
+      ['--resume-space-section' as string]: `${designOverrides?.sectionSpacing ?? 16}px`,
+      ['--resume-space-item' as string]: `${designOverrides?.itemSpacing ?? 8}px`,
+    };
+
     return (
       <ResumePage page={pageDefinition}>
-        <div className="professionalTemplate">
+        <div className="professionalTemplate" style={designStyle}>
           <div className="pResumeBody">
             {page.index === 0 && headerBlock && (
               <div className="layoutBlock" data-layout-block="header">

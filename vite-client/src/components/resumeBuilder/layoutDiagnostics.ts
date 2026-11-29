@@ -38,13 +38,13 @@ export const logLayoutDiagnostics = (
 
   const usableHeight = usableHeightOf(page);
   const budgetFor = (pageIndex: number) =>
-    pageIndex === 0 ? Math.max(100, usableHeight - headerHeight) : usableHeight;
+    pageIndex === 0 ? Math.max(0, usableHeight - headerHeight) : usableHeight;
 
   for (const p of paginated) {
     const region = p.regions.find((r) => r.id === regionId);
     if (!region) continue;
     const budget = budgetFor(p.index);
-    const used = region.blocks.reduce((sum, b) => sum + (b.height ?? 0), 0);
+    const used = region.blocks.reduce((sum, b) => sum + (b.flowBefore ?? 0) + (b.height ?? 0), 0);
     const lastContentBottom = page.padding.top + (p.index === 0 ? headerHeight : 0) + used;
     const remainingWhitespace = page.height - lastContentBottom;
 

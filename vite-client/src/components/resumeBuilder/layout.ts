@@ -244,57 +244,61 @@ export const paginateLayout = <T>(
     };
 
     const placeBlock = (block: LayoutBlock<T>, nextBlock?: LayoutBlock<T>): void => {
-      const budget = budgetFor(pageIndex);
+      let budget = budgetFor(pageIndex);
       const height = heightOf(block);
       const hasChildren = Boolean(block.children?.length);
-      const previousOnPage = pages[pageIndex].at(-1) ?? undefined;
-      const blockFlowBefore = derivedFlowBefore(block, previousOnPage, 0);
-      const blockCost = blockFlowBefore + height;
+      const canSplit = hasChildren && block.allowSplit;
+      const flowBeforeOnCurrentPage = () => {
+        const previousOnPage = pages[pageIndex].at(-1) ?? undefined;
+        return previousOnPage?.continuationMetadata
+          ? 0
+          : derivedFlowBefore(block, previousOnPage, 0);
+      };
+      let blockFlowBefore = flowBeforeOnCurrentPage();
+      let blockCost = blockFlowBefore + height;
+      const moveToNextPage = () => {
+        ownerBroke = true;
+        ensurePage();
+        budget = budgetFor(pageIndex);
+        pushContinuationHeading();
+        blockFlowBefore = flowBeforeOnCurrentPage();
+        blockCost = blockFlowBefore + height;
+      };
 
       if (block.keepWithNext && nextBlock && pageCursor > 0) {
         const nextFlowBefore = derivedFlowBefore(nextBlock, block, 0);
         const nextBlockCost = nextFlowBefore + heightOf(nextBlock);
         const combined = blockCost + nextBlockCost;
         if (pageCursor + combined > budget && pageCursor + blockCost <= budget) {
-          ownerBroke = true;
-          ensurePage();
-          pushContinuationHeading();
+          moveToNextPage();
         }
       }
 
-      if (pageCursor > 0 && pageCursor + blockCost > budget) {
-        if (pageCursor > 0) {
-          ownerBroke = true;
-          ensurePage();
-          pushContinuationHeading();
-        }
+      if (!canSplit && pageCursor > 0 && pageCursor + blockCost > budget) {
+        moveToNextPage();
       }
 
-      if (pageCursor === 0 && blockCost > budget) {
+      if (!canSplit && pageCursor === 0 && blockCost > budget) {
         overflowedBlockIds.push(block.id);
       }
 
       if (block.breakBefore && pageCursor > 0) {
-        ownerBroke = true;
-        ensurePage();
-        pushContinuationHeading();
+        moveToNextPage();
       }
 
       const currentPageHasContent = pages[pageIndex].length > 0;
-      if (currentPageHasContent && pageCursor + blockCost > budget) {
-        if (pageCursor > 0) {
-          ownerBroke = true;
-          ensurePage();
-          pushContinuationHeading();
-        }
+      if (!canSplit && currentPageHasContent && pageCursor + blockCost > budget) {
+        moveToNextPage();
       }
+
+      const placedBlock = { ...block, flowBefore: blockFlowBefore };
 
       // ── Leaf: atomic unit (heading, bullet, sidebar item, skills) ──
       if (!hasChildren) {
         if (pageCursor + blockCost > budget && pageCursor === 0) {
           overflowedBlockIds.push(block.id);
         }
-        pages[pageIndex].push(block);
+        pages[pageIndex].push(placedBlock);
         pageCursor += blockCost;
         return;
       }
@@ -304,7 +308,7 @@ export const paginateLayout = <T>(
         if (pageCursor + blockCost > budget && pageCursor === 0) {
           overflowedBlockIds.push(block.id);
         }
-        pages[pageIndex].push(block);
+        pages[pageIndex].push(placedBlock);
         pageCursor += blockCost;
         return;
       }
