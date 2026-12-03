@@ -14,6 +14,36 @@ const PAGE = {
   paddingLeft: 60,
 };
 
+const buildDesignOverrideCss = (resume) => {
+  const overrides = resume.designOverrides ?? {};
+  const fontFamily = overrides.fontFamily ?? 'Inter';
+  const fontSize = overrides.fontSize ?? 10;
+  const lineHeight = overrides.lineHeight ?? 1.25;
+  const sectionSpacing = overrides.sectionSpacing ?? 16;
+  const itemSpacing = overrides.itemSpacing ?? 8;
+
+  return `
+.professionalTemplate {
+  --resume-font-body: '${fontFamily}', Arial, sans-serif;
+  --resume-font-size: ${fontSize}px;
+  --resume-line-height: ${lineHeight};
+  --resume-space-section: ${sectionSpacing}px;
+  --resume-space-item: ${itemSpacing}px;
+}`;
+};
+
+const getPageStyle = (layoutPlan) => {
+  const page = layoutPlan?.page;
+  const width = page?.width ?? PAGE.widthPx;
+  const height = page?.height ?? PAGE.heightPx;
+  const padding = page?.padding;
+  const top = padding?.top ?? PAGE.paddingTop;
+  const right = padding?.right ?? PAGE.paddingRight;
+  const bottom = padding?.bottom ?? PAGE.paddingBottom;
+  const left = padding?.left ?? PAGE.paddingLeft;
+  return `width:${width}px; min-height:${height}px; padding:${top}px ${right}px ${bottom}px ${left}px; box-sizing:border-box; background:white; margin:0 auto; page-break-after:always;`;
+};
+
 // ── Content normalization ────────────────────────────────────────────────────
 const toFlatContent = (content) => {
   if (!content || !Array.isArray(content.sections)) {
@@ -205,7 +235,8 @@ const renderResumeDocument = (resume, layoutPlan) => {
       </div>
     </div>`;
 
-  const pageStyle = `width:${PAGE.widthPx}px; min-height:${PAGE.heightPx}px; padding:${PAGE.paddingTop}px ${PAGE.paddingRight}px ${PAGE.paddingBottom}px ${PAGE.paddingLeft}px; box-sizing:border-box; background:white; margin:0 auto; page-break-after:always;`;
+  const pageStyle = getPageStyle(layoutPlan);
+  const css = `${PROFESSIONAL_CSS}\n${buildDesignOverrideCss(resume)}`;
 
   // ── Plan-driven rendering (exact parity with client DOM measurements) ──────
   if (layoutPlan && Array.isArray(layoutPlan.pages) && layoutPlan.pages.length > 0) {
@@ -250,7 +281,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
       pages[pages.length - 1] = pages[pages.length - 1].replace('page-break-after:always', 'page-break-after:auto');
     }
 
-    return { html: pages.join('\n'), css: PROFESSIONAL_CSS };
+    return { html: pages.join('\n'), css };
   }
 
   // Fallback if no layoutPlan is provided: render everything on a single page
@@ -264,7 +295,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
       </div>
     </div>`;
 
-  return { html: pageHtml, css: PROFESSIONAL_CSS };
+  return { html: pageHtml, css };
 };
 
 // ── Registry registration ────────────────────────────────────────────────────

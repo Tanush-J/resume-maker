@@ -24,6 +24,12 @@ export const ResumeRegion = ({ id, children }: { id: string; children: ReactNode
   <div className="resumeRegion" data-region-id={id}>{children}</div>
 );
 
+const collectContinuationBlocks = (blocks: LayoutBlock<ReactNode>[]): LayoutBlock<ReactNode>[] =>
+  blocks.flatMap((block) => [
+    ...(block.continuationMetadata ? [block] : []),
+    ...collectContinuationBlocks(block.children ?? block.parts ?? []),
+  ]);
+
 interface MeasuredResumePagesProps {
   page: PageDefinition;
   regions: LayoutRegion<ReactNode>[];
@@ -37,7 +43,7 @@ export const MeasuredResumePages = ({ page, regions, renderPage, onLayoutPlanCha
   const measureRef = useRef<HTMLDivElement | null>(null);
   const measuredSignatureRef = useRef('');
   const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
-  const [measuredGeometry, setMeasuredGeometry] = useState<Record<string, { top: number; bottom: number; height: number }>>({});
+  const [measuredGeometry, setMeasuredGeometry] = useState<Record<string, { top: number; bottom: number; height: number; flowBefore: number }>>({});
   const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState(0);
   const [fontsReady, setFontsReady] = useState(false);
 
@@ -84,43 +90,67 @@ export const MeasuredResumePages = ({ page, regions, renderPage, onLayoutPlanCha
         bottom: regionRect ? regionRect.bottom : 0,
       };
     };
+    const regionBoundsById = new Map(regions.map((region) => [region.id, measureRegionBounds(region.id)]));
 
     // Measure the header block (always rendered on page 0, outside regions)
     const headerEl = measureElement.querySelector<HTMLElement>('[data-layout-block="header"]');
     const headerRect = headerEl?.getBoundingClientRect();
-    const hHeight = headerEl && headerRect ? Math.ceil(headerRect.height) : 0;
+    const hHeight = headerEl && headerRect
+      ? Math.ceil(Math.max(
+        headerRect.height,
+        ...Array.from(regionBoundsById.values(), ({ top }) => top - headerRect.top),
+      ))
+      : 0;
 
     const nextEntries = regions.flatMap((region) => {
-      const regionBounds = measureRegionBounds(region.id);
+      const regionBounds = regionBoundsById.get(region.id) ?? { top: 0, bottom: 0 };
+      let previousBottom = regionBounds.top;
       const blockEntries = flattenLayoutBlocks(region.blocks).flatMap((block) => {
         const blockEl = measureElement.querySelector<HTMLElement>(`[data-layout-block="${block.id}"]`);
         const rect = blockEl?.getBoundingClientRect();
         const nextHeight = blockEl && rect ? Math.ceil(rect.height) : measuredHeights[`${region.id}:${block.id}`] ?? block.height ?? 0;
-        const top = blockEl && rect ? rect.top - regionBounds.top : block.top ?? 0;
-        const bottom = blockEl && rect ? rect.bottom - regionBounds.top : (block.top ?? 0) + nextHeight;
+        const top = blockEl && rect ? rect.top : regionBounds.top + (block.top ?? 0);
+        const actualBottom = blockEl && rect ? rect.bottom : top + nextHeight;
+        const flowBefore = Math.ceil(Math.max(0, top - previousBottom));
+        previousBottom = Math.max(previousBottom, actualBottom);
 
-        const measurements: Array<readonly [string, { top: number; bottom: number; height: number }]> = [[`${region.id}:${block.id}`, { top, bottom, height: nextHeight }] as const];
-
-        if (block.continuationMetadata) {
-          const continuationId = `${block.id}-continuation`;
-          const continuationEl = measureElement.querySelector<HTMLElement>(`[data-layout-block="${continuationId}"]`);
-          const continuationRect = continuationEl?.getBoundingClientRect();
-          const continuationHeight = continuationEl && continuationRect ? Math.ceil(continuationRect.height) : measuredHeights[`${region.id}:${continuationId}`] ?? block.height ?? 0;
-          const continuationTop = continuationEl && continuationRect ? continuationRect.top - regionBounds.top : top;
-          const continuationBottom = continuationEl && continuationRect ? continuationRect.bottom - regionBounds.top : continuationTop + continuationHeight;
-          measurements.push([`${region.id}:${continuationId}`, { top: continuationTop, bottom: continuationBottom, height: continuationHeight }] as const);
-        }
-
-        return measurements;
+        return [
+          [`${region.id}:${block.id}`, {
+            top: top - regionBounds.top,
+            bottom: top - regionBounds.top + nextHeight,
+            height: nextHeight,
+            flowBefore,
+          }] as const,
+        ];
       });
 
-      return blockEntries;
+      const continuationEntries = collectContinuationBlocks(region.blocks).map((block) => {
+        const continuationId = `${block.id}-continuation`;
+        const continuationEl = measureElement.querySelector<HTMLElement>(`[data-layout-block="${continuationId}"]`);
+        const continuationRect = continuationEl?.getBoundingClientRect();
+        const height = continuationEl && continuationRect
+          ? Math.ceil(continuationRect.height)
+          : measuredHeights[`${region.id}:${continuationId}`] ?? block.height ?? 0;
+        return [`${region.id}:${continuationId}`, {
+          top: 0,
+          bottom: height,
+          height,
+          flowBefore: 0,
+        }] as const;
+      });
+
+      return [...blockEntries, ...continuationEntries];
     });
 
     const nextHeights: Record<string, number> = Object.fromEntries(nextEntries.map(([key, metrics]) => [key, metrics.height])) as Record<string, number>;
-    const nextGeometry: Record<string, { top: number; bottom: number; height: number }> = Object.fromEntries(nextEntries.map(([key, metrics]) => [key, { top: metrics.top, bottom: metrics.bottom, height: metrics.height }])) as Record<string, { top: number; bottom: number; height: number }>;
+    const nextGeometry: Record<string, { top: number; bottom: number; height: number; flowBefore: number }> = Object.fromEntries(nextEntries.map(([key, metrics]) => [key, {
+      top: metrics.top,
+      bottom: metrics.bottom,
+      height: metrics.height,
+      flowBefore: metrics.flowBefore,
+    }])) as Record<string, { top: number; bottom: number; height: number; flowBefore: number }>;
     const measuredSignature = `${hHeight}|` + Object.entries(nextHeights)
-      .map(([key, height]) => `${key}:${height}:${nextGeometry[key]?.top ?? 0}:${nextGeometry[key]?.bottom ?? 0}`)
+      .map(([key, height]) => `${key}:${height}:${nextGeometry[key]?.top ?? 0}:${nextGeometry[key]?.bottom ?? 0}:${nextGeometry[key]?.flowBefore ?? 0}`)
       .join('|');
 
     if (measuredSignature !== measuredSignatureRef.current) {
@@ -129,7 +159,7 @@ export const MeasuredResumePages = ({ page, regions, renderPage, onLayoutPlanCha
       setMeasuredHeights(nextHeights);
       setMeasuredGeometry(nextGeometry);
     }
-  }, [regions, fontsReady]);
+  }, [regions, fontsReady, measuredHeights]);
 
   const applyMeasuredHeights = (block: LayoutBlock<ReactNode>, regionId: string): LayoutBlock<ReactNode> => {
     const geometry = measuredGeometry[`${regionId}:${block.id}`];
@@ -137,8 +167,9 @@ export const MeasuredResumePages = ({ page, regions, renderPage, onLayoutPlanCha
       top: block.top ?? 0,
       bottom: block.bottom ?? (block.top ?? 0) + (block.height ?? 0),
       height: block.height ?? measuredHeights[`${regionId}:${block.id}`] ?? 0,
+      flowBefore: 0,
     };
-    const flowBefore = block.flowBefore ?? 0;
+    const flowBefore = block.flowBefore ?? metrics.flowBefore;
 
     return {
       ...block,
@@ -193,22 +224,27 @@ export const MeasuredResumePages = ({ page, regions, renderPage, onLayoutPlanCha
     ['--resume-sidebar-width' as string]: `${designOverrides?.sidebarWidth ?? 40}%`,
     ['--resume-column-gap' as string]: `${designOverrides?.columnGap ?? 24}px`,
   } as CSSProperties;
+  const continuationClassName = planMetadata?.templateId === 'professional'
+    ? 'professionalTemplate resumeMeasureContinuation'
+    : planMetadata?.templateId === 'classic'
+      ? 'resumeBody resumeMeasureContinuation'
+      : 'resumeMeasureContinuation';
 
   return (
     <>
       <div style={designStyle}>
         <div ref={measureRef} className="resumeMeasureLayer" aria-hidden="true">
           {renderPage({ index: 0, regions: regions.map((region) => ({ id: region.id, blocks: region.blocks, overflowedBlockIds: [] })) })}
-          {regions.flatMap((region) => flattenLayoutBlocks(region.blocks)
-            .filter((block) => Boolean(block.continuationMetadata))
+          {regions.flatMap((region) => collectContinuationBlocks(region.blocks)
             .map((block) => {
               const continuationId = `${block.id}-continuation`;
               return (
                 <div
                   key={`${region.id}:${continuationId}`}
-                  className="resumeMeasureContinuation"
+                  className={continuationClassName}
                   data-layout-block={continuationId}
                   style={{
+                    ...designStyle,
                     position: 'absolute',
                     visibility: 'hidden',
                     pointerEvents: 'none',

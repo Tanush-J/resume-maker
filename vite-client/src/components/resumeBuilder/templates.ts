@@ -79,6 +79,7 @@ export interface ResumeTemplateAdapter {
     page: PaginatedPage<ReactNode>,
     headerBlock: LayoutBlock<ReactNode> | null,
     pageDefinition?: PageDefinition,
+    designOverrides?: ResumeDesignOverrides,
   ): ReactNode;
 }
 

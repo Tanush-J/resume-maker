@@ -115,7 +115,7 @@
 .resumeBody a,
 .resumeBody ul,
 .resumeBody div {
-  line-height: normal;
+  line-height: var(--resume-line-height);
 }
 
 .resumeBody > h1,
@@ -219,7 +219,12 @@
 }
 
 .resumeFindMeOnlineSection .linkField {
-  padding: 4px 0 0 32px;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 0;
+  padding: 0;
   font-size: 13px;
 }
 
@@ -289,15 +294,9 @@
   display: block;
   height: 1px;
   border-bottom: 1px dashed var(--resume-color-divider);
-  margin: 0 16px;
+  margin: var(--resume-space-item) 16px;
 }
 
-.itemSeperator + .resumeExperienceEntry,
-.itemSeperator + .resumeProjectsEntry,
-.itemSeperator + .resumeEducationSection,
-.itemSeperator + .resumeTrainingCoursesSection,
-.itemSeperator + .resumeAchievementsSection,
-.itemSeperator + .resumeFindMeOnlineSection,
 .resumeExperienceEntry + .resumeExperienceEntry,
 .resumeExperienceBullet + .resumeExperienceEntry,
 .resumeProjectsEntry + .resumeProjectsEntry,
@@ -346,6 +345,7 @@
   font-weight: 700;
 }
 
+.resumeSummarySection p,
 .resumeTrainingCoursesSection p,
 .resumeAchievementsSection p {
   margin: 0;

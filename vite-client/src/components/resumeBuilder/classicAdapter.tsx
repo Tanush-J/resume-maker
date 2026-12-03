@@ -122,6 +122,17 @@ const makeSectionHeading = (
   true,
 );
 
+const makeItemSeparator = (id: string, regionId: string): LayoutBlock<ReactNode> =>
+  makeBlock(
+    id,
+    regionId,
+    <div className="itemSeperator" />,
+    undefined,
+    undefined,
+    undefined,
+    true,
+  );
+
 // ─── Render helpers ───────────────────────────────────────────────────────────
 
 const renderLayoutBlock = (item: LayoutBlock<ReactNode>): ReactNode => {
@@ -220,7 +231,6 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
           `${experience.id}-head`,
           'main',
           <>
-            {index > 0 && <div className="itemSeperator" />}
             <div className="resumeExperienceSection resumeExperienceEntry">
               <div className="itemObject" onClick={() => onSelectEditor?.({ type: 'experience', id: experience.id })}>
                 {experience.designation && <EditableText tag="h3" value={experience.designation} onChange={(value) => onChange(`${itemPath}.designation`, value)} editable />}
@@ -267,7 +277,7 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
 
         // One item per container: header + bullet 0 stay together; extra
         // bullets may overflow onto the next page.
-        return [makeBlock(
+        const experienceBlock = makeBlock(
           experience.id,
           'main',
           null,
@@ -276,7 +286,11 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
           undefined,
           undefined,
           true,
-        )];
+        );
+        return [
+          ...(index > 0 ? [makeItemSeparator(`experience-${experience.id}-separator`, 'main')] : []),
+          experienceBlock,
+        ];
       }),
     ];
 
@@ -296,7 +310,6 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
           `${project.id}-head`,
           'main',
           <>
-            {visibleIndex > 0 && <div className="itemSeperator" />}
             <div className="resumeProjectsSection resumeProjectsEntry">
               <div className="itemObject" onClick={() => onSelectEditor?.({ type: 'project', id: project.id })}>
                 <EditableText onChange={(value) => onChange(`${itemPath}.title`, value)} editable tag="h3" value={project.title} />
@@ -337,7 +350,7 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
           ),
         );
 
-        return [makeBlock(
+        const projectBlock = makeBlock(
           project.id,
           'main',
           null,
@@ -346,7 +359,11 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
           undefined,
           undefined,
           true,
-        )];
+        );
+        return [
+          ...(visibleIndex > 0 ? [makeItemSeparator(`projects-${project.id}-separator`, 'main')] : []),
+          projectBlock,
+        ];
       }),
     ];
 
@@ -372,30 +389,31 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
     // ── Sidebar sections (each item is its own atomic block so sections can
     //    split at item boundaries; skills stays as one wrapping block) ──
     const socialSection = sectionFor('social') as SocialSection | undefined;
+    const visibleSocialItems = (socialSection?.items ?? []).flatMap((social, originalIndex) =>
+      social.name || social.link ? [{ social, originalIndex }] : [],
+    );
     const socialParts: LayoutBlock<ReactNode>[] = [
       makeSectionHeading('social', 'sidebar', 'resumeFindMeOnlineSection', 'Find Me Online'),
-      ...(socialSection?.items ?? []).flatMap((social, index) =>
-        social.name || social.link
-          ? [makeBlock(
-              `social-${index}`,
-              'sidebar',
-              <>
-                <div className="resumeFindMeOnlineSection">
-                  <div className="itemObject" key={social.id} onClick={() => onSelectEditor?.({ type: 'social', id: social.id })}>
-                    <div className="socialIconContainer">
-                      <i className={social.icon} />
-                      <EditableText onChange={(value) => onChange(`sections.${content.sections.indexOf(socialSection!)}.items.${index}.name`, value)} editable tag="p" value={social.name} />
-                    </div>
-                    <div className="linkField">
-                      <EditableText onChange={(value) => onChange(`sections.${content.sections.indexOf(socialSection!)}.items.${index}.link`, value)} editable tag="span" value={social.link} />
-                    </div>
-                  </div>
+      ...visibleSocialItems.flatMap(({ social, originalIndex }, visibleIndex) => [
+        ...(visibleIndex > 0
+          ? [makeItemSeparator(`social-${originalIndex}-separator`, 'sidebar')]
+          : []),
+        makeBlock(
+          `social-${originalIndex}`,
+          'sidebar',
+          <div className="resumeFindMeOnlineSection">
+            <div className="itemObject" key={social.id} onClick={() => onSelectEditor?.({ type: 'social', id: social.id })}>
+              <div className="socialIconContainer">
+                <i className={social.icon} />
+                <div className="linkField">
+                  <EditableText onChange={(value) => onChange(`sections.${content.sections.indexOf(socialSection!)}.items.${originalIndex}.name`, value)} editable tag="p" value={social.name} />
+                  <EditableText onChange={(value) => onChange(`sections.${content.sections.indexOf(socialSection!)}.items.${originalIndex}.link`, value)} editable tag="span" value={social.link} />
                 </div>
-                {index < (socialSection?.items?.length ?? 0) - 1 && <div className="itemSeperator" />}
-              </>,
-            )]
-          : [],
-      ),
+              </div>
+            </div>
+          </div>,
+        ),
+      ]),
     ];
 
     const educationSection = sectionFor('education') as EducationSection | undefined;

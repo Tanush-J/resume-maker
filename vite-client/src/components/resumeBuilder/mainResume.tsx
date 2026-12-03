@@ -54,7 +54,7 @@ const MainResume = ({ resume, onChange, onSelectEditor, onLayoutPlanChange }: Ma
       designOverrides={designOverrides}
       onLayoutPlanChange={onLayoutPlanChange}
       planMetadata={{ templateId: definition.id, templateVersion: definition.version }}
-      renderPage={(page) => adapter.renderPage(page, headerBlock, effectivePage)}
+      renderPage={(page) => adapter.renderPage(page, headerBlock, effectivePage, designOverrides)}
     />
   );
 };
