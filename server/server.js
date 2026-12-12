@@ -7,6 +7,7 @@ const { auth, db } = require('./firebase');
 const { getTemplateRenderer } = require('./templates/registry');
 const { validateResume, validateLayoutPlan, validateLimits } = require('./validation');
 const { getEmbeddedFontCss, validateFontAssets } = require('./fontAssets');
+const { createAiRouter } = require('./ai/routes');
 
 // Ensure templates are registered (side-effect imports).
 require('./templates/classic');
@@ -76,6 +77,7 @@ const authenticateRequest = async (req, res, next) => {
 };
 
 app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
+app.use('/api/ai', createAiRouter({ authenticateRequest, db }));
 
 // ── Puppeteer browser reuse (plan §24) ───────────────────────────────────────
 let browserInstance = null;

@@ -57,6 +57,27 @@
     page-break-after: unset;
 }
 
+@media screen and (max-width: 1024px) {
+    /* Fit visible sheets to the viewport without changing the A4 measurement layer. */
+    .resumeDocument .resumePage {
+        width: min(100%, 794px) !important;
+    }
+}
+
+@media screen and (max-width: 600px) {
+    .resumeDocument .resumePage {
+        padding: 16px 16px 0 !important;
+    }
+
+    .resumeDocument .professionalTemplate .pItemHeaderRow {
+        flex-wrap: wrap;
+    }
+
+    .resumeDocument .professionalTemplate .pItemMeta {
+        white-space: normal;
+    }
+}
+
 /* ── Off-screen measurement layer ──────────────────────────────── */
 
 .resumeMeasureLayer {

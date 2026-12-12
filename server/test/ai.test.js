@@ -1,0 +1,92 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const { sanitizeResume } = require('../ai/privacy');
+const { validatePatch } = require('../ai/schema');
+
+const sampleResume = {
+  schemaVersion: 2,
+  id: 'resume-1',
+  ownerId: 'user-1',
+  name: 'Test Resume',
+  templateId: 'classic',
+  templateVersion: 1,
+  content: {
+    header: {
+      name: 'Rahul Sharma',
+      title: 'Software Engineer',
+      contact: '+91 9876543210',
+      email: 'rahul@example.com',
+      link: 'https://linkedin.com/in/rahul',
+      location: 'Mumbai',
+    },
+    sections: [
+      {
+        id: 'summary',
+        record: 'SummarySection',
+        enabled: true,
+        column: 0,
+        name: 'Summary',
+        items: [{ id: 'summary-1', text: 'Rahul Sharma built payments at Acme Technologies.' }],
+      },
+      {
+        id: 'skills',
+        record: 'SkillsSection',
+        enabled: true,
+        column: 0,
+        name: 'Skills',
+        items: [{ id: 'skills-1', tags: ['JavaScript'] }],
+      },
+    ],
+  },
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+test('privacy masking replaces direct identifiers and repeated values', () => {
+  const { sanitized, manager } = sanitizeResume(sampleResume);
+
+  assert.notEqual(sanitized.content.header.name, 'Rahul Sharma');
+  assert.notEqual(sanitized.content.header.email, 'rahul@example.com');
+  assert.notEqual(sanitized.content.header.contact, '+91 9876543210');
+  assert.equal(sanitized.content.sections[0].items[0].text.includes('[NAME_'), true);
+  assert.equal(sanitized.content.sections[0].items[0].text.includes('[PHONE_'), false);
+});
+
+test('privacy hydration restores exact placeholders only', () => {
+  const { sanitized, manager } = sanitizeResume(sampleResume);
+  const namePlaceholder = sanitized.content.header.name;
+  assert.equal(manager.hydrate(`Hello ${namePlaceholder}`), 'Hello Rahul Sharma');
+
+  assert.throws(
+    () => manager.assertNoUnknownPlaceholders('Keep [PERSON_999].'),
+    (error) => error.code === 'UNKNOWN_PLACEHOLDER',
+  );
+});
+
+test('AI patch validation allows only supported operations', () => {
+  const valid = validatePatch({
+    explanation: 'Improved the summary.',
+    changes: [{ operation: 'update_summary', itemId: 'summary-1', text: 'Concise summary.' }],
+  });
+  assert.equal(valid.change.operation, 'update_summary');
+
+  assert.throws(
+    () => validatePatch({
+      explanation: 'Unsafe edit.',
+      changes: [{ operation: 'replace_resume', resume: {} }],
+    }),
+    (error) => error.code === 'INVALID_AI_OPERATION',
+  );
+});
+
+test('AI patch validation rejects protected whole-resume changes', () => {
+  assert.throws(
+    () => validatePatch({
+      explanation: 'Replace everything.',
+      changes: [{ operation: 'update_header', name: 'Mallory' }],
+    }),
+    (error) => error.code === 'INVALID_AI_OPERATION',
+  );
+});

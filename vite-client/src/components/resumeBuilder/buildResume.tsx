@@ -27,6 +27,7 @@ import {
   Col,
   Flex,
   InputNumber,
+  Input,
   Modal,
   Row,
   Select,
@@ -44,11 +45,24 @@ import {
   EditOutlined,
   PlusOutlined,
   SaveOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  RobotOutlined,
+  UndoOutlined,
 } from '@ant-design/icons';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { startServerKeepAlive } from '../../services/serverKeepAlive.ts';
+import {
+  generateAIEdit,
+  getAISettings,
+  getAIUsage,
+  testAIProvider,
+  type AIEditResult,
+  type AIProvider,
+  type AIUsage,
+} from './aiService';
 
 /** One sortable row in the Sections card. */
 const SortableSectionRow = ({
@@ -85,7 +99,7 @@ const SortableSectionRow = ({
         style={{ cursor: 'grab', touchAction: 'none' }}
       />
       <Switch checked={section.enabled} onChange={onToggle} size="small" />
-      <Typography.Text strong style={{ flex: 1, minWidth: 120 }}>
+      <Typography.Text strong style={{ flex: 1, minWidth: 0 }}>
         {section.name}
         {!hideRegion && section.column === 1 ? ' (sidebar)' : ''}
       </Typography.Text>
@@ -120,10 +134,24 @@ const BuildResume = () => {
   const [editorSelection, setEditorSelection] = useState<EditorSelection | null>(null);
   const [layoutPlan, setLayoutPlan] = useState<SerializedLayoutPlan | null>(null);
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+
+  const [aiInstruction, setAiInstruction] = useState('');
+  const [aiProvider, setAiProvider] = useState<AIProvider>('gemini');
+  const [aiMode, setAiMode] = useState<'shared' | 'byok'>('shared');
+  const [aiByokKey, setAiByokKey] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiPreview, setAiPreview] = useState<AIEditResult | null>(null);
+  const [aiUndoSnapshot, setAiUndoSnapshot] = useState<ResumeDocument | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState('');
+  const [aiUsage, setAiUsage] = useState<AIUsage | null>(null);
+  const [isAiComposing, setIsAiComposing] = useState(false);
 
   // Drag sensor: require a small movement before a drag starts so plain
   // clicks on the row's buttons still work reliably.
@@ -140,6 +168,25 @@ const BuildResume = () => {
 
   useEffect(() => {
     return startServerKeepAlive();
+  }, []);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 1024px)');
+    const updateLayout = (isCompact: boolean) => setIsSidebarOpen(!isCompact);
+    const handleChange = (event: MediaQueryListEvent) => updateLayout(event.matches);
+
+    updateLayout(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    void getAISettings()
+      .then((settings) => setAiProvider(settings.defaultProvider))
+      .catch(() => undefined);
+    void getAIUsage()
+      .then(setAiUsage)
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -463,6 +510,77 @@ const BuildResume = () => {
     moveSectionItem(mapped.sectionId, mapped.itemId, direction);
   };
 
+  const toggleSectionsPanel = () => {
+    setIsSidebarOpen(!isSidebarOpen);
+  };
+
+  const submitAiEdit = async () => {
+    if (!resume || aiBusy) return;
+    if (!aiInstruction.trim()) {
+      setAiError('Enter an editing instruction.');
+      return;
+    }
+    if (aiMode === 'byok' && !aiByokKey.trim()) {
+      setAiError('Enter an API key to use BYOK mode.');
+      return;
+    }
+
+    setAiBusy(true);
+    setAiError(null);
+    setAiPreview(null);
+    setAiStatus('Generating a resume edit...');
+    try {
+      const result = await generateAIEdit(
+        resume.id,
+        aiInstruction.trim(),
+        aiProvider,
+        aiMode === 'byok' ? aiByokKey.trim() : undefined,
+      );
+      setAiPreview(result);
+      setAiStatus('Edit ready for review.');
+      void getAIUsage().then(setAiUsage).catch(() => undefined);
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : 'Unable to generate an AI edit.');
+      setAiStatus('');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const testAiProvider = async () => {
+    if (!aiByokKey.trim()) {
+      setAiError('Enter an API key before testing.');
+      return;
+    }
+    setAiTesting(true);
+    setAiError(null);
+    try {
+      await testAIProvider(aiProvider, aiByokKey.trim());
+      setAiStatus(`${aiProvider === 'gemini' ? 'Gemini' : 'OpenRouter'} key verified for this session.`);
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : 'Unable to verify the API key.');
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const applyAiPreview = () => {
+    if (!resume || !aiPreview) return;
+    setAiUndoSnapshot(structuredClone(resume));
+    setResume(structuredClone(aiPreview.updatedResume));
+    invalidateLayoutArtifacts();
+    setAiPreview(null);
+    setAiStatus('AI edit applied. Save when you are ready.');
+  };
+
+  const undoAiEdit = () => {
+    if (!aiUndoSnapshot) return;
+    setResume(structuredClone(aiUndoSnapshot));
+    setAiUndoSnapshot(null);
+    invalidateLayoutArtifacts();
+    setAiStatus('The last AI edit was undone.');
+  };
+
   const generatePdf = async () => {
     if (!resume) return;
 
@@ -515,33 +633,26 @@ const BuildResume = () => {
   const adapter = getTemplateAdapterSafe(resume.templateId);
   const isSingleRegion = (adapter?.definition.regions.length ?? 0) <= 1;
   const availableTemplates = listTemplates();
+  const workspaceClassName = [
+    classes.workspace,
+    !isSidebarOpen && classes.sidebarCollapsed,
+  ].filter(Boolean).join(' ');
 
   return (
       <>
-          <div className="no-print" style={{ maxWidth: 960, margin: '0 auto', padding: '1rem 1.5rem' }}>
-            <Flex vertical gap={16}>
+          <div className={classes.page}>
+            <div className={`no-print ${classes.toolbar}`}>
               <Flex gap={12} wrap="wrap" align="center" justify="space-between">
                 <Space wrap>
-                  <Button onClick={() => navigate('/dashboard')}>
-                    ← Resumes
-                  </Button>
-
+                  <Button onClick={() => navigate('/dashboard')}>← Resumes</Button>
                   <Typography.Title level={5} style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ cursor: 'default' }}>{resume.name || 'Untitled Resume'}</span>
                     <Button size="small" type="text" icon={<EditOutlined />} onClick={openRename} aria-label="Rename resume" />
                   </Typography.Title>
-
-                  <Button
-                    type="primary"
-                    icon={<FilePdfOutlined />}
-                    onClick={generatePdf}
-                    loading={isPdfLoading}
-                  >
+                  <Button type="primary" icon={<FilePdfOutlined />} onClick={generatePdf} loading={isPdfLoading}>
                     {isPdfLoading ? 'Preparing PDF...' : 'Preview PDF'}
                   </Button>
-                  <Button icon={<SaveOutlined />} onClick={saveCurrentResume}>
-                    Save
-                  </Button>
+                  <Button icon={<SaveOutlined />} onClick={saveCurrentResume}>Save</Button>
                   <Button icon={<AppstoreOutlined />} onClick={() => setIsTemplatePickerOpen(true)}>
                     Change Template ({adapter?.definition.name ?? resume.templateId})
                   </Button>
@@ -551,137 +662,279 @@ const BuildResume = () => {
                     </Button>
                   )}
                 </Space>
+                <Space wrap>
+                  <Button
+                    icon={isSidebarOpen ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
+                    onClick={toggleSectionsPanel}
+                    aria-label={`${isSidebarOpen ? 'Hide' : 'Show'} editor sidebar`}
+                    aria-expanded={isSidebarOpen}
+                    aria-controls="resume-controls-panel"
+                  >
+                    Editor Sidebar
+                  </Button>
+                </Space>
               </Flex>
-
-              {pdfError && <Alert type="error" showIcon message={pdfError} closable onClose={() => setPdfError(null)} />}
-              {layoutPlan?.pages.some((page) => page.regions.some((region) => region.overflowedBlockIds.length > 0)) && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="Some content is taller than one page and may need shortening."
-                />
-              )}
-
-              <Card
-                title="Sections — drag to reorder"
-                size="small"
-                styles={{ body: { paddingBottom: 4 } }}
-              >
-                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSectionDragEnd}>
-                  <SortableContext items={orderedSections.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-                    <Flex vertical gap={4}>
-                      {orderedSections.map((section) => (
-                        <SortableSectionRow
-                          key={section.id}
-                          section={section}
-                          hideRegion={isSingleRegion}
-                          onToggle={() => toggleSectionEnabled(section.id)}
-                          onAddItem={() => addSectionItem(section.id)}
-                          onRegionChange={(column) => moveSectionRegion(section.id, column)}
-                        />
-                      ))}
-                    </Flex>
-                  </SortableContext>
-                </DndContext>
-              </Card>
-
-              <Card title="Design" size="small">
-                <Row gutter={[12, 12]}>
-                  {resume.templateId === 'classic' && (
-                    <Col span={8}>
-                      <Typography.Text type="secondary">Column split</Typography.Text>
-                      <Select
-                        value={resume.designOverrides?.sidebarWidth ?? 40}
-                        options={[
-                          { value: 40, label: '60 - 40' },
-                          { value: 30, label: '70 - 30' },
-                          { value: 45, label: '55 - 45' },
-                          { value: 35, label: '65 - 35' },
-                        ]}
-                        onChange={(value) => updateDesignOverride('sidebarWidth', Number(value))}
-                        style={{ width: '100%' }}
-                      />
-                    </Col>
+              {(pdfError || layoutPlan?.pages.some((page) => page.regions.some((region) => region.overflowedBlockIds.length > 0))) && (
+                <Flex vertical gap={8} className={classes.statusMessages}>
+                  {pdfError && <Alert type="error" showIcon message={pdfError} closable onClose={() => setPdfError(null)} />}
+                  {layoutPlan?.pages.some((page) => page.regions.some((region) => region.overflowedBlockIds.length > 0)) && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      message="Some content is taller than one page and may need shortening."
+                    />
                   )}
-                  <Col span={resume.templateId === 'classic' ? 8 : 12}>
-                    <Typography.Text type="secondary">Font</Typography.Text>
-                    <Select
-                      value={resume.designOverrides?.fontFamily ?? 'Inter'}
-                      options={[
-                        { value: 'Inter', label: 'Inter' },
-                        { value: 'Arial', label: 'Arial' },
-                        { value: 'Georgia', label: 'Georgia' },
-                      ]}
-                      onChange={(value) => updateDesignOverride('fontFamily', value)}
-                      style={{ width: '100%' }}
-                    />
-                  </Col>
-                  <Col span={resume.templateId === 'classic' ? 8 : 12}>
-                    <Typography.Text type="secondary">Base size</Typography.Text>
-                    <InputNumber
-                      value={resume.designOverrides?.fontSize ?? 10}
-                      min={8}
-                      max={18}
-                      step={1}
-                      onChange={(value) => updateDesignOverride('fontSize', Number(value ?? 10))}
-                      style={{ width: '100%' }}
-                    />
-                  </Col>
-                  <Col span={8}>
-                    <Typography.Text type="secondary">Page margin</Typography.Text>
-                    <InputNumber
-                      value={resume.designOverrides?.pageMargin ?? 60}
-                      min={20}
-                      max={120}
-                      step={5}
-                      onChange={(value) => updateDesignOverride('pageMargin', Number(value ?? 60))}
-                      style={{ width: '100%' }}
-                    />
-                  </Col>
-                  <Col span={8}>
-                    <Typography.Text type="secondary">Line height</Typography.Text>
-                    <InputNumber
-                      value={resume.designOverrides?.lineHeight ?? 1.2}
-                      min={0.8}
-                      max={2}
-                      step={0.05}
-                      onChange={(value) => updateDesignOverride('lineHeight', Number(value ?? 1.2))}
-                      style={{ width: '100%' }}
-                    />
-                  </Col>
-                  <Col span={8}>
-                    <Typography.Text type="secondary">Section gap</Typography.Text>
-                    <InputNumber
-                      value={resume.designOverrides?.sectionSpacing ?? 14}
-                      min={0}
-                      max={40}
-                      step={1}
-                      onChange={(value) => updateDesignOverride('sectionSpacing', Number(value ?? 14))}
-                      style={{ width: '100%' }}
-                    />
-                  </Col>
-                  <Col span={8}>
-                    <Typography.Text type="secondary">Item gap</Typography.Text>
-                    <InputNumber
-                      value={resume.designOverrides?.itemSpacing ?? 8}
-                      min={0}
-                      max={40}
-                      step={1}
-                      onChange={(value) => updateDesignOverride('itemSpacing', Number(value ?? 8))}
-                      style={{ width: '100%' }}
-                    />
-                  </Col>
-                </Row>
-              </Card>
-            </Flex>
-          </div>
-          <div className={classes.container}>
-            <MainResume
-              resume={resume}
-              onChange={updateResumeValue}
-              onSelectEditor={setEditorSelection}
-              onLayoutPlanChange={setLayoutPlan}
-            />
+                </Flex>
+              )}
+            </div>
+
+            <div className={workspaceClassName} aria-label="Resume editor workspace">
+              <aside
+                id="resume-controls-panel"
+                className={`${classes.leftPanel} no-print`}
+                aria-label="Resume editor controls"
+              >
+                <Flex vertical gap={12}>
+                  <Typography.Title level={5} style={{ margin: 0 }}>Editor Sidebar</Typography.Title>
+                  <Card
+                    title="Sections — drag to reorder"
+                    size="small"
+                    styles={{ body: { paddingBottom: 4 } }}
+                  >
+                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSectionDragEnd}>
+                      <SortableContext items={orderedSections.map((section) => section.id)} strategy={verticalListSortingStrategy}>
+                        <Flex vertical gap={4}>
+                          {orderedSections.map((section) => (
+                            <SortableSectionRow
+                              key={section.id}
+                              section={section}
+                              hideRegion={isSingleRegion}
+                              onToggle={() => toggleSectionEnabled(section.id)}
+                              onAddItem={() => addSectionItem(section.id)}
+                              onRegionChange={(column) => moveSectionRegion(section.id, column)}
+                            />
+                          ))}
+                        </Flex>
+                      </SortableContext>
+                    </DndContext>
+                  </Card>
+
+                  <Card title="Design" size="small">
+                    <Row gutter={[12, 12]}>
+                      {resume.templateId === 'classic' && (
+                        <Col xs={24} sm={12}>
+                          <Typography.Text type="secondary">Column split</Typography.Text>
+                          <Select
+                            value={resume.designOverrides?.sidebarWidth ?? 40}
+                            options={[
+                              { value: 40, label: '60 - 40' },
+                              { value: 30, label: '70 - 30' },
+                              { value: 45, label: '55 - 45' },
+                              { value: 35, label: '65 - 35' },
+                            ]}
+                            onChange={(value) => updateDesignOverride('sidebarWidth', Number(value))}
+                            style={{ width: '100%' }}
+                          />
+                        </Col>
+                      )}
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Font</Typography.Text>
+                        <Select
+                          value={resume.designOverrides?.fontFamily ?? 'Inter'}
+                          options={[
+                            { value: 'Inter', label: 'Inter' },
+                            { value: 'Arial', label: 'Arial' },
+                            { value: 'Georgia', label: 'Georgia' },
+                          ]}
+                          onChange={(value) => updateDesignOverride('fontFamily', value)}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Base size</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.fontSize ?? 10}
+                          min={8}
+                          max={18}
+                          step={1}
+                          onChange={(value) => updateDesignOverride('fontSize', Number(value ?? 10))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Page margin</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.pageMargin ?? 60}
+                          min={20}
+                          max={120}
+                          step={5}
+                          onChange={(value) => updateDesignOverride('pageMargin', Number(value ?? 60))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Line height</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.lineHeight ?? 1.2}
+                          min={0.8}
+                          max={2}
+                          step={0.05}
+                          onChange={(value) => updateDesignOverride('lineHeight', Number(value ?? 1.2))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Section gap</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.sectionSpacing ?? 14}
+                          min={0}
+                          max={40}
+                          step={1}
+                          onChange={(value) => updateDesignOverride('sectionSpacing', Number(value ?? 14))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Item gap</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.itemSpacing ?? 8}
+                          min={0}
+                          max={40}
+                          step={1}
+                          onChange={(value) => updateDesignOverride('itemSpacing', Number(value ?? 8))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                    </Row>
+                  </Card>
+
+                  <Card
+                    title={
+                      <Flex align="center" gap={8}>
+                        <RobotOutlined />
+                        <span>AI Resume Assistant</span>
+                      </Flex>
+                    }
+                    size="small"
+                  >
+                    <Flex vertical gap={12}>
+                      <Flex gap={8} wrap="wrap" align="center">
+                        <Select
+                          aria-label="AI provider"
+                          value={aiProvider}
+                          onChange={setAiProvider}
+                          options={[
+                            { value: 'gemini', label: 'Gemini' },
+                            { value: 'openrouter', label: 'OpenRouter' },
+                          ]}
+                          style={{ width: 150 }}
+                        />
+                        <Select
+                          aria-label="AI key mode"
+                          value={aiMode}
+                          onChange={(value: 'shared' | 'byok') => setAiMode(value)}
+                          options={[
+                            { value: 'shared', label: 'Shared allowance' },
+                            { value: 'byok', label: 'Use my API key' },
+                          ]}
+                          style={{ width: 170 }}
+                        />
+                        {aiUsage && aiMode === 'shared' && (
+                          <Typography.Text type="secondary">
+                            {aiUsage.sharedRemaining} of {aiUsage.sharedLimit} shared requests remaining this month
+                          </Typography.Text>
+                        )}
+                      </Flex>
+
+                      {aiMode === 'byok' && (
+                        <Flex gap={8} wrap="wrap" align="center">
+                          <Input.Password
+                            aria-label="BYOK API key"
+                            placeholder="Session-only API key"
+                            value={aiByokKey}
+                            onChange={(event) => setAiByokKey(event.target.value)}
+                            style={{ width: '100%', maxWidth: 360 }}
+                            autoComplete="off"
+                          />
+                          <Button onClick={testAiProvider} loading={aiTesting}>Test key</Button>
+                          <Typography.Text type="secondary">Never stored by the app or browser.</Typography.Text>
+                        </Flex>
+                      )}
+
+                      <Input.TextArea
+                        aria-label="Instruction for the AI resume assistant"
+                        value={aiInstruction}
+                        onChange={(event) => setAiInstruction(event.target.value)}
+                        onCompositionStart={() => setIsAiComposing(true)}
+                        onCompositionEnd={() => setIsAiComposing(false)}
+                        onKeyDown={(event) => {
+                          if (event.nativeEvent.isComposing || isAiComposing) return;
+                          if (event.key === 'Enter' && !event.shiftKey) {
+                            event.preventDefault();
+                            void submitAiEdit();
+                          }
+                        }}
+                        placeholder="Example: Rewrite my summary to emphasize distributed systems and measurable impact."
+                        autoSize={{ minRows: 2, maxRows: 5 }}
+                        maxLength={1500}
+                      />
+
+                      <Flex gap={8} wrap="wrap" align="center">
+                        <Button type="primary" loading={aiBusy} onClick={submitAiEdit}>Generate edit</Button>
+                        {aiUndoSnapshot && (
+                          <Button icon={<UndoOutlined />} onClick={undoAiEdit}>Undo last AI edit</Button>
+                        )}
+                      </Flex>
+
+                      <Typography.Text type="secondary">
+                        Standard privacy protection masks direct identifiers and known text patterns before provider requests.
+                        Placeholder protection is not guaranteed anonymity.
+                      </Typography.Text>
+
+                      {aiError && <Alert type="error" showIcon message={aiError} />}
+                      {aiStatus && <div role="status" aria-live="polite">{aiStatus}</div>}
+
+                      {aiPreview && (
+                        <Alert
+                          type="info"
+                          showIcon
+                          message="Review the proposed edit"
+                          description={
+                            <Flex vertical gap={12} style={{ marginTop: 8 }}>
+                              <Typography.Text>{aiPreview.explanation}</Typography.Text>
+                              <Flex gap={8}>
+                                <Button type="primary" size="small" onClick={applyAiPreview}>Apply edit</Button>
+                                <Button
+                                  size="small"
+                                  onClick={() => {
+                                    setAiPreview(null);
+                                    setAiStatus('AI edit discarded.');
+                                  }}
+                                >
+                                  Discard
+                                </Button>
+                              </Flex>
+                            </Flex>
+                          }
+                        />
+                      )}
+                    </Flex>
+                  </Card>
+                </Flex>
+              </aside>
+
+              <main className={classes.preview} aria-label="Resume preview">
+                <div className={classes.container}>
+                  <MainResume
+                    resume={resume}
+                    onChange={updateResumeValue}
+                    onSelectEditor={setEditorSelection}
+                    onLayoutPlanChange={setLayoutPlan}
+                  />
+                </div>
+              </main>
+
+            </div>
           </div>
 
           <Modal
