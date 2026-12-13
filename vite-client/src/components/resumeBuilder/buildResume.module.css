@@ -26,6 +26,46 @@
     min-inline-size: 0;
 }
 
+@media (min-width: 1025px) {
+    .leftPanel {
+        --sidebar-scrollbar-thumb: var(--text-muted);
+        --sidebar-scrollbar-track: transparent;
+
+        position: sticky;
+        inset-block-start: calc(3.75rem + 16px);
+        max-block-size: calc(100vh - (3.75rem + 32px));
+        max-block-size: calc(100dvh - (3.75rem + 32px));
+        overflow-y: auto;
+        scrollbar-color: var(--sidebar-scrollbar-thumb) var(--sidebar-scrollbar-track);
+        scrollbar-width: thin;
+    }
+
+    @supports not (scrollbar-color: auto) {
+        .leftPanel {
+            scrollbar-width: auto;
+        }
+
+        .leftPanel::-webkit-scrollbar {
+            width: 10px;
+        }
+
+        .leftPanel::-webkit-scrollbar-thumb {
+            background-color: var(--sidebar-scrollbar-thumb);
+            background-clip: content-box;
+            border: 3px solid transparent;
+            border-radius: 999px;
+        }
+
+        .leftPanel::-webkit-scrollbar-thumb:hover {
+            background-color: var(--text-secondary);
+        }
+
+        .leftPanel::-webkit-scrollbar-track {
+            background: var(--sidebar-scrollbar-track);
+        }
+    }
+}
+
 .sidebarCollapsed {
     grid-template-columns: minmax(0, 1fr);
 }

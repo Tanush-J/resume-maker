@@ -2,7 +2,7 @@
 
 import classes from './buildResume.module.css';
 import MainResume from './mainResume.tsx';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { auth } from '../../firebase';
 import { getResume, loadOrCreateResume, MAX_RESUME_NAME_LENGTH, renameResume, saveResume } from './resumeRepository';
@@ -41,6 +41,7 @@ import {
   CloseOutlined,
   DragOutlined,
   DownloadOutlined,
+  DownOutlined,
   FilePdfOutlined,
   EditOutlined,
   PlusOutlined,
@@ -48,6 +49,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   RobotOutlined,
+  UpOutlined,
   UndoOutlined,
 } from '@ant-design/icons';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
@@ -120,6 +122,48 @@ const SortableSectionRow = ({
   );
 };
 
+const CollapsibleSidebarCard = ({
+  title,
+  titleLabel,
+  expanded,
+  onToggle,
+  children,
+  bodyStyle,
+}: {
+  title: ReactNode;
+  titleLabel: string;
+  expanded: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+  bodyStyle?: CSSProperties;
+}) => {
+  const contentId = useId();
+
+  return (
+    <Card
+      title={
+        <Flex align="center" justify="space-between" gap={8}>
+          <span>{title}</span>
+          <Button
+            type="text"
+            size="small"
+            icon={expanded ? <UpOutlined /> : <DownOutlined />}
+            onClick={onToggle}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${titleLabel}`}
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            style={{ minWidth: 44, minHeight: 44 }}
+          />
+        </Flex>
+      }
+      size="small"
+      styles={{ body: { ...bodyStyle, display: expanded ? bodyStyle?.display : 'none' } }}
+    >
+      <div id={contentId}>{children}</div>
+    </Card>
+  );
+};
+
 const BuildResume = () => {
   const navigate = useNavigate();
   const { resumeId } = useParams<{ resumeId?: string }>();
@@ -135,6 +179,9 @@ const BuildResume = () => {
   const [layoutPlan, setLayoutPlan] = useState<SerializedLayoutPlan | null>(null);
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isAiPanelExpanded, setIsAiPanelExpanded] = useState(false);
+  const [areSectionsExpanded, setAreSectionsExpanded] = useState(true);
+  const [isDesignPanelExpanded, setIsDesignPanelExpanded] = useState(false);
 
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
@@ -693,129 +740,21 @@ const BuildResume = () => {
                 id="resume-controls-panel"
                 className={`${classes.leftPanel} no-print`}
                 aria-label="Resume editor controls"
+                tabIndex={0}
               >
                 <Flex vertical gap={12}>
                   <Typography.Title level={5} style={{ margin: 0 }}>Editor Sidebar</Typography.Title>
-                  <Card
-                    title="Sections — drag to reorder"
-                    size="small"
-                    styles={{ body: { paddingBottom: 4 } }}
-                  >
-                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSectionDragEnd}>
-                      <SortableContext items={orderedSections.map((section) => section.id)} strategy={verticalListSortingStrategy}>
-                        <Flex vertical gap={4}>
-                          {orderedSections.map((section) => (
-                            <SortableSectionRow
-                              key={section.id}
-                              section={section}
-                              hideRegion={isSingleRegion}
-                              onToggle={() => toggleSectionEnabled(section.id)}
-                              onAddItem={() => addSectionItem(section.id)}
-                              onRegionChange={(column) => moveSectionRegion(section.id, column)}
-                            />
-                          ))}
-                        </Flex>
-                      </SortableContext>
-                    </DndContext>
-                  </Card>
 
-                  <Card title="Design" size="small">
-                    <Row gutter={[12, 12]}>
-                      {resume.templateId === 'classic' && (
-                        <Col xs={24} sm={12}>
-                          <Typography.Text type="secondary">Column split</Typography.Text>
-                          <Select
-                            value={resume.designOverrides?.sidebarWidth ?? 40}
-                            options={[
-                              { value: 40, label: '60 - 40' },
-                              { value: 30, label: '70 - 30' },
-                              { value: 45, label: '55 - 45' },
-                              { value: 35, label: '65 - 35' },
-                            ]}
-                            onChange={(value) => updateDesignOverride('sidebarWidth', Number(value))}
-                            style={{ width: '100%' }}
-                          />
-                        </Col>
-                      )}
-                      <Col xs={24} sm={12}>
-                        <Typography.Text type="secondary">Font</Typography.Text>
-                        <Select
-                          value={resume.designOverrides?.fontFamily ?? 'Inter'}
-                          options={[
-                            { value: 'Inter', label: 'Inter' },
-                            { value: 'Arial', label: 'Arial' },
-                            { value: 'Georgia', label: 'Georgia' },
-                          ]}
-                          onChange={(value) => updateDesignOverride('fontFamily', value)}
-                          style={{ width: '100%' }}
-                        />
-                      </Col>
-                      <Col xs={24} sm={12}>
-                        <Typography.Text type="secondary">Base size</Typography.Text>
-                        <InputNumber
-                          value={resume.designOverrides?.fontSize ?? 10}
-                          min={8}
-                          max={18}
-                          step={1}
-                          onChange={(value) => updateDesignOverride('fontSize', Number(value ?? 10))}
-                          style={{ width: '100%' }}
-                        />
-                      </Col>
-                      <Col xs={24} sm={12}>
-                        <Typography.Text type="secondary">Page margin</Typography.Text>
-                        <InputNumber
-                          value={resume.designOverrides?.pageMargin ?? 60}
-                          min={20}
-                          max={120}
-                          step={5}
-                          onChange={(value) => updateDesignOverride('pageMargin', Number(value ?? 60))}
-                          style={{ width: '100%' }}
-                        />
-                      </Col>
-                      <Col xs={24} sm={12}>
-                        <Typography.Text type="secondary">Line height</Typography.Text>
-                        <InputNumber
-                          value={resume.designOverrides?.lineHeight ?? 1.2}
-                          min={0.8}
-                          max={2}
-                          step={0.05}
-                          onChange={(value) => updateDesignOverride('lineHeight', Number(value ?? 1.2))}
-                          style={{ width: '100%' }}
-                        />
-                      </Col>
-                      <Col xs={24} sm={12}>
-                        <Typography.Text type="secondary">Section gap</Typography.Text>
-                        <InputNumber
-                          value={resume.designOverrides?.sectionSpacing ?? 14}
-                          min={0}
-                          max={40}
-                          step={1}
-                          onChange={(value) => updateDesignOverride('sectionSpacing', Number(value ?? 14))}
-                          style={{ width: '100%' }}
-                        />
-                      </Col>
-                      <Col xs={24} sm={12}>
-                        <Typography.Text type="secondary">Item gap</Typography.Text>
-                        <InputNumber
-                          value={resume.designOverrides?.itemSpacing ?? 8}
-                          min={0}
-                          max={40}
-                          step={1}
-                          onChange={(value) => updateDesignOverride('itemSpacing', Number(value ?? 8))}
-                          style={{ width: '100%' }}
-                        />
-                      </Col>
-                    </Row>
-                  </Card>
-
-                  <Card
+                  <CollapsibleSidebarCard
                     title={
                       <Flex align="center" gap={8}>
                         <RobotOutlined />
                         <span>AI Resume Assistant</span>
                       </Flex>
                     }
-                    size="small"
+                    titleLabel="AI Resume Assistant"
+                    expanded={isAiPanelExpanded}
+                    onToggle={() => setIsAiPanelExpanded((expanded) => !expanded)}
                   >
                     <Flex vertical gap={12}>
                       <Flex gap={8} wrap="wrap" align="center">
@@ -919,7 +858,126 @@ const BuildResume = () => {
                         />
                       )}
                     </Flex>
-                  </Card>
+                  </CollapsibleSidebarCard>
+
+                  <CollapsibleSidebarCard
+                    title="Sections — drag to reorder"
+                    titleLabel="Sections"
+                    expanded={areSectionsExpanded}
+                    onToggle={() => setAreSectionsExpanded((expanded) => !expanded)}
+                    bodyStyle={{ paddingBottom: 4 }}
+                  >
+                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleSectionDragEnd}>
+                      <SortableContext items={orderedSections.map((section) => section.id)} strategy={verticalListSortingStrategy}>
+                        <Flex vertical gap={4}>
+                          {orderedSections.map((section) => (
+                            <SortableSectionRow
+                              key={section.id}
+                              section={section}
+                              hideRegion={isSingleRegion}
+                              onToggle={() => toggleSectionEnabled(section.id)}
+                              onAddItem={() => addSectionItem(section.id)}
+                              onRegionChange={(column) => moveSectionRegion(section.id, column)}
+                            />
+                          ))}
+                        </Flex>
+                      </SortableContext>
+                    </DndContext>
+                  </CollapsibleSidebarCard>
+
+                  <CollapsibleSidebarCard
+                    title="Design"
+                    titleLabel="Design"
+                    expanded={isDesignPanelExpanded}
+                    onToggle={() => setIsDesignPanelExpanded((expanded) => !expanded)}
+                  >
+                    <Row gutter={[12, 12]}>
+                      {resume.templateId === 'classic' && (
+                        <Col xs={24} sm={12}>
+                          <Typography.Text type="secondary">Column split</Typography.Text>
+                          <Select
+                            value={resume.designOverrides?.sidebarWidth ?? 40}
+                            options={[
+                              { value: 40, label: '60 - 40' },
+                              { value: 30, label: '70 - 30' },
+                              { value: 45, label: '55 - 45' },
+                              { value: 35, label: '65 - 35' },
+                            ]}
+                            onChange={(value) => updateDesignOverride('sidebarWidth', Number(value))}
+                            style={{ width: '100%' }}
+                          />
+                        </Col>
+                      )}
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Font</Typography.Text>
+                        <Select
+                          value={resume.designOverrides?.fontFamily ?? 'Inter'}
+                          options={[
+                            { value: 'Inter', label: 'Inter' },
+                            { value: 'Arial', label: 'Arial' },
+                            { value: 'Georgia', label: 'Georgia' },
+                          ]}
+                          onChange={(value) => updateDesignOverride('fontFamily', value)}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Base size</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.fontSize ?? 10}
+                          min={8}
+                          max={18}
+                          step={1}
+                          onChange={(value) => updateDesignOverride('fontSize', Number(value ?? 10))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Page margin</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.pageMargin ?? 60}
+                          min={20}
+                          max={120}
+                          step={5}
+                          onChange={(value) => updateDesignOverride('pageMargin', Number(value ?? 60))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Line height</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.lineHeight ?? 1.2}
+                          min={0.8}
+                          max={2}
+                          step={0.05}
+                          onChange={(value) => updateDesignOverride('lineHeight', Number(value ?? 1.2))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Section gap</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.sectionSpacing ?? 14}
+                          min={0}
+                          max={40}
+                          step={1}
+                          onChange={(value) => updateDesignOverride('sectionSpacing', Number(value ?? 14))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                      <Col xs={24} sm={12}>
+                        <Typography.Text type="secondary">Item gap</Typography.Text>
+                        <InputNumber
+                          value={resume.designOverrides?.itemSpacing ?? 8}
+                          min={0}
+                          max={40}
+                          step={1}
+                          onChange={(value) => updateDesignOverride('itemSpacing', Number(value ?? 8))}
+                          style={{ width: '100%' }}
+                        />
+                      </Col>
+                    </Row>
+                  </CollapsibleSidebarCard>
                 </Flex>
               </aside>
 
