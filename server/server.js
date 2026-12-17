@@ -85,7 +85,7 @@ let browserInstance = null;
 const getBrowser = async () => {
   if (browserInstance && browserInstance.connected) return browserInstance;
   browserInstance = await puppeteer.launch({
-    headless: false,
+    headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
   });
   return browserInstance;
@@ -198,7 +198,7 @@ app.post('/api/resumes/:resumeId/pdf', authenticateRequest, async (req, res) => 
         preferCSSPageSize: true,
       });
     } finally {
-      // await page.close().catch(() => {}); // always close the page
+      await page.close().catch(() => {}); // always close the page
     }
 
     res.setHeader('Content-Type', 'application/pdf');

@@ -86,3 +86,10 @@ This file and the nested `AGENTS.md` files are the **single source of truth** fo
 
 - Keep commands exact — copy them from `package.json` / `vite.config.ts`; never invent flags or ports.
 - Update `Active Project Areas`, `Commands`, and `HARD RULES` together when the directory map changes.
+
+**Instruction maintenance:**
+
+- Compare source/configuration changes with applicable AGENTS.md and `.github/` instruction files before finishing.
+- Update relevant instruction files in the same task when architecture, routes, environment variables, commands, schemas, security rules, or workflows change.
+- Run `node scripts/check-agent-instructions.mjs` and inspect `git status --short` plus the instruction diff.
+- If no instruction file changed, state why in the final summary.

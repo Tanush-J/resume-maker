@@ -50,3 +50,9 @@ React 19 + TypeScript 5.8 + Vite 7 · Redux Toolkit + react-redux · react-route
 - Do not add section JSX to `mainResume.tsx` — new templates are new adapter modules (register + define `createLayoutRegions`/`renderPage`) registered in `templates.ts`.
 - Do not duplicate resume visual styles in component CSS — edit `classic.css` instead.
 - Do not import from `../client` or reference the legacy app.
+
+## AI editor behavior
+
+- Send the current resume draft in AI edit requests and keep AI output preview-only.
+- Track the draft revision/hash while generation is in flight; stale proposals must not auto-apply.
+- Apply only through the explicit Apply edit action, preserving undo/edit state.

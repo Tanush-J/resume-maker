@@ -19,8 +19,8 @@ const timeoutFetch = async (url, options, timeoutMs) => {
 };
 
 const parseProviderError = async (response) => {
-  const body = await response.json().catch(() => null);
-  const err = new Error(body?.error?.message || body?.message || 'AI provider request failed.');
+  await response.text().catch(() => '');
+  const err = new Error('The AI provider request failed.');
   err.statusCode = response.status === 429 ? 429 : 502;
   err.code = response.status === 429 ? 'AI_PROVIDER_RATE_LIMIT' : 'AI_PROVIDER_ERROR';
   return err;
@@ -34,10 +34,10 @@ class GeminiProvider {
   }
 
   async generateEdit({ systemPrompt, resume, instruction }) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`;
     const response = await timeoutFetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{
@@ -72,10 +72,10 @@ class GeminiProvider {
 
   async testConnection() {
     const response = await timeoutFetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
           generationConfig: { maxOutputTokens: 8, temperature: 0 },

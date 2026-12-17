@@ -1,6 +1,6 @@
 'use strict';
 
-const { sanitizeResume } = require('./privacy');
+const { sanitizeResume, sanitizeInstruction } = require('./privacy');
 const { validatePatch } = require('./schema');
 const { createProvider } = require('./providers');
 const { validateResume } = require('../validation');
@@ -21,6 +21,14 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const applyPatch = (resume, patch, manager) => {
   const updated = clone(resume);
   const change = patch.change;
+  const uniqueItem = (sectionId, itemId) => {
+    const section = updated.content.sections.find((item) => item.id === sectionId);
+    const matches = (section?.items || []).filter((entry) => entry.id === itemId);
+    if (matches.length !== 1) throw httpError(matches.length ? 422 : 404,
+      matches.length ? 'AI_TARGET_AMBIGUOUS' : 'AI_TARGET_NOT_FOUND',
+      `The requested ${sectionId} item is missing or ambiguous.`);
+    return { section, item: matches[0] };
+  };
 
   const hydrateText = (value) => {
     manager.assertNoUnknownPlaceholders(value);
@@ -30,19 +38,13 @@ const applyPatch = (resume, patch, manager) => {
   };
 
   if (change.operation === 'update_summary') {
-    const section = updated.content.sections.find((item) => item.id === 'summary');
-    const summary = section?.items?.find((item) => item.id === change.itemId);
-    if (!summary) throw httpError(404, 'AI_TARGET_NOT_FOUND', 'The requested summary item was not found.');
+    const summary = uniqueItem('summary', change.itemId).item;
     summary.text = hydrateText(change.text);
   } else if (change.operation === 'update_experience_description') {
-    const section = updated.content.sections.find((item) => item.id === 'experience');
-    const item = section?.items?.find((entry) => entry.id === change.itemId);
-    if (!item) throw httpError(404, 'AI_TARGET_NOT_FOUND', 'The requested experience item was not found.');
+    const item = uniqueItem('experience', change.itemId).item;
     item.description = hydrateText(change.description);
   } else if (change.operation === 'update_project_description') {
-    const section = updated.content.sections.find((item) => item.id === 'projects');
-    const item = section?.items?.find((entry) => entry.id === change.itemId);
-    if (!item) throw httpError(404, 'AI_TARGET_NOT_FOUND', 'The requested project item was not found.');
+    const item = uniqueItem('projects', change.itemId).item;
     item.description = hydrateText(change.description);
   } else if (change.operation === 'update_skills') {
     const section = updated.content.sections.find((item) => item.id === 'skills');
@@ -50,9 +52,7 @@ const applyPatch = (resume, patch, manager) => {
     if (!item) throw httpError(404, 'AI_TARGET_NOT_FOUND', 'The skills section was not found.');
     item.tags = hydrateText(change.tags);
   } else if (change.operation === 'update_achievement_description') {
-    const section = updated.content.sections.find((item) => item.id === 'achievements');
-    const item = section?.items?.find((entry) => entry.id === change.itemId);
-    if (!item) throw httpError(404, 'AI_TARGET_NOT_FOUND', 'The requested achievement item was not found.');
+    const item = uniqueItem('achievements', change.itemId).item;
     item.description = hydrateText(change.description);
   }
 
@@ -138,7 +138,7 @@ Do not alter protected fields, names, contact details, dates, employers, educati
 If the resume contains placeholders such as [PERSON_1] or [COMPANY_1], preserve them exactly whenever relevant.
 Return concise, professional resume writing. Never include markdown or extra keys.`;
 
-const editResume = async ({ db, uid, resumeId, instruction, provider = 'gemini', byokKey }) => {
+const editResume = async ({ db, uid, resumeId, resume, instruction, provider = 'gemini', byokKey }) => {
   if (typeof instruction !== 'string' || !instruction.trim()) {
     throw httpError(422, 'INVALID_INSTRUCTION', 'An editing instruction is required.');
   }
@@ -150,19 +150,26 @@ const editResume = async ({ db, uid, resumeId, instruction, provider = 'gemini',
   }
 
   activeRequests.add(uid);
+  const startedAt = Date.now();
+  const correlationId = `${uid.slice(0, 8)}-${Date.now().toString(36)}`;
   let result;
   let providerRecord = { provider, mode: byokKey ? 'byok' : 'shared', status: 'error' };
   try {
+    if (!resume || typeof resume !== 'object') throw httpError(422, 'INVALID_RESUME', 'A current resume draft is required.');
+    if (resume.id !== resumeId) throw httpError(422, 'INVALID_RESUME', 'The resume draft ID does not match the route resume ID.');
+    if (resume.ownerId && resume.ownerId !== uid) throw httpError(403, 'permission-denied', 'Resume ownership mismatch.');
+
     const snapshot = await db.collection('users').doc(uid).collection('resumes').doc(resumeId).get();
     if (!snapshot.exists) throw httpError(404, 'resume/not-found', 'Resume not found.');
-    const resume = snapshot.data();
-    if (resume.ownerId !== uid) throw httpError(403, 'permission-denied', 'Resume ownership mismatch.');
-    validateResume(resume);
+    const persisted = snapshot.data();
+    if (persisted.ownerId !== uid) throw httpError(403, 'permission-denied', 'Resume ownership mismatch.');
+    validateResume({ ...resume, ownerId: uid });
 
     const config = getProviderConfig(provider, byokKey);
     if (config.mode === 'shared') await consumeSharedQuota(db, uid);
 
-    const { sanitized, manager } = sanitizeResume(resume);
+    const { sanitized, manager } = sanitizeResume({ ...resume, ownerId: uid });
+    const sanitizedInstruction = sanitizeInstruction(instruction.trim(), manager);
     const timeoutMs = Number(process.env.AI_REQUEST_TIMEOUT_MS || 30000);
     const aiProvider = createProvider({ provider, apiKey: config.key, timeoutMs });
     providerRecord.model = provider === 'gemini'
@@ -174,7 +181,7 @@ const editResume = async ({ db, uid, resumeId, instruction, provider = 'gemini',
       providerResult = await aiProvider.generateEdit({
         systemPrompt,
         resume: sanitized,
-        instruction: instruction.trim(),
+        instruction: sanitizedInstruction,
       });
     } catch (error) {
       if (error.code === 'INVALID_PROVIDER') throw error;
@@ -185,7 +192,7 @@ const editResume = async ({ db, uid, resumeId, instruction, provider = 'gemini',
     let updatedResume;
     try {
       patch = validatePatch(parseModelJson(providerResult.text));
-      updatedResume = applyPatch(resume, patch, manager);
+      updatedResume = applyPatch({ ...resume, ownerId: uid }, patch, manager);
     } catch (firstError) {
       if (!['MALFORMED_AI_RESPONSE', 'INVALID_AI_OPERATION', 'UNKNOWN_PLACEHOLDER'].includes(firstError.code)) {
         throw firstError;
@@ -193,11 +200,11 @@ const editResume = async ({ db, uid, resumeId, instruction, provider = 'gemini',
       const retryResult = await aiProvider.generateEdit({
         systemPrompt: `${systemPrompt}\nYour previous response was rejected. Return only valid JSON with exactly one supported operation and no unknown placeholders.`,
         resume: sanitized,
-        instruction: instruction.trim(),
+        instruction: sanitizedInstruction,
       });
       providerResult = retryResult;
       patch = validatePatch(parseModelJson(providerResult.text));
-      updatedResume = applyPatch(resume, patch, manager);
+      updatedResume = applyPatch({ ...resume, ownerId: uid }, patch, manager);
     }
 
     providerRecord.status = 'success';

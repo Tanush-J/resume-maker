@@ -41,7 +41,10 @@ const createAiRouter = ({ authenticateRequest, db }) => {
 
   router.post('/settings/test', authenticateRequest, async (req, res) => {
     try {
-      const provider = req.body?.provider === 'openrouter' ? 'openrouter' : 'gemini';
+      const provider = req.body?.provider;
+      if (!['gemini', 'openrouter'].includes(provider)) {
+        return res.status(422).json({ code: 'INVALID_PROVIDER', message: 'Unsupported AI provider.' });
+      }
       const byokKey = typeof req.body?.byokKey === 'string' ? req.body.byokKey.trim() : '';
       if (!byokKey) {
         return res.status(422).json({
@@ -65,7 +68,10 @@ const createAiRouter = ({ authenticateRequest, db }) => {
 
   router.post('/edit', authenticateRequest, async (req, res) => {
     try {
-      const provider = req.body?.provider === 'openrouter' ? 'openrouter' : 'gemini';
+      const provider = req.body?.provider;
+      if (!['gemini', 'openrouter'].includes(provider)) {
+        return res.status(422).json({ code: 'INVALID_PROVIDER', message: 'Unsupported AI provider.' });
+      }
       const byokKey = typeof req.body?.byokKey === 'string' ? req.body.byokKey.trim() : '';
       if (typeof req.body?.resumeId !== 'string' || !req.body.resumeId) {
         return res.status(422).json({
@@ -73,10 +79,17 @@ const createAiRouter = ({ authenticateRequest, db }) => {
           message: 'A resume ID is required.',
         });
       }
+      if (!req.body?.resume || typeof req.body.resume !== 'object') {
+        return res.status(422).json({
+          code: 'INVALID_RESUME',
+          message: 'A current resume draft is required.',
+        });
+      }
       const result = await editResume({
         db,
         uid: req.user.uid,
         resumeId: req.body?.resumeId,
+        resume: req.body.resume,
         instruction: req.body?.instruction,
         provider,
         byokKey: byokKey || undefined,

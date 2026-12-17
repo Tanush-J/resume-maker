@@ -1,9 +1,5 @@
 'use strict';
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
-
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 class PlaceholderManager {
   constructor() {
     this.mapping = new Map();
@@ -11,22 +7,24 @@ class PlaceholderManager {
   }
 
   mask(value, category) {
-    if (typeof value !== 'string' || !value) return value;
+    if (typeof value !== 'string' || !value.trim()) return value;
     const existing = [...this.mapping.entries()].find(([, original]) => original === value);
     if (existing) return existing[0];
 
     this.counts[category] = (this.counts[category] || 0) + 1;
-    const placeholder = `[${category}_${this.counts[category]}]`;
+    let placeholder = `[${category}_${this.counts[category]}]`;
+    while (this.mapping.has(placeholder)) {
+      this.counts[category] += 1;
+      placeholder = `[${category}_${this.counts[category]}]`;
+    }
     this.mapping.set(placeholder, value);
     return placeholder;
   }
 
   hydrate(value) {
     if (typeof value !== 'string') return value;
-    if (!/\[[A-Z][A-Z0-9]*(?:_[0-9]+)?\]/.test(value)) return value;
-
     let output = value;
-    for (const [placeholder, original] of this.mapping.entries()) {
+    for (const [placeholder, original] of [...this.mapping.entries()].sort((a, b) => b[0].length - a[0].length)) {
       output = output.split(placeholder).join(original);
     }
     return output;
@@ -37,9 +35,12 @@ class PlaceholderManager {
       value.forEach((item) => this.assertNoUnknownPlaceholders(item));
       return;
     }
+    if (value && typeof value === 'object') {
+      Object.values(value).forEach((item) => this.assertNoUnknownPlaceholders(item));
+      return;
+    }
     if (typeof value !== 'string') return;
-    const placeholders = value.match(/\[[A-Z][A-Z0-9]*_[0-9]+\]/g) || [];
-    for (const placeholder of placeholders) {
+    for (const placeholder of value.match(/\[[A-Z][A-Z0-9]*(?:_[0-9]+)\]/g) || []) {
       if (!this.mapping.has(placeholder)) {
         const err = new Error('The model returned an unknown placeholder.');
         err.statusCode = 422;
@@ -54,84 +55,81 @@ class PlaceholderManager {
   }
 }
 
-const maskTextPatterns = (text, manager) => {
-  if (typeof text !== 'string') return text;
-  let output = text;
+const collectCandidateStrings = (resume, manager) => {
+  const header = resume?.content?.header;
+  if (header) {
+    manager.mask(header.name, 'NAME');
+    manager.mask(header.title, 'TITLE');
+    manager.mask(header.email, 'EMAIL');
+    manager.mask(header.contact, 'PHONE');
+    manager.mask(header.location, 'LOCATION');
+    manager.mask(header.link, 'URL');
+  }
 
-  for (const [placeholder, original] of manager.mapping.entries()) {
-    if (original.length >= 3) {
-      output = output.split(original).join(placeholder);
+  for (const section of resume?.content?.sections || []) {
+    for (const item of section.items || []) {
+      for (const [field, category] of Object.entries({
+        company: 'COMPANY',
+        institution: 'INSTITUTION',
+        location: 'LOCATION',
+        link: 'URL',
+        title: 'TITLE',
+        degree: 'EDUCATION',
+        name: 'PERSON',
+      })) {
+        const value = item[field];
+        if (typeof value === 'string') manager.mask(value, category);
+        if (Array.isArray(value)) value.forEach((entry) => {
+          if (typeof entry === 'string') manager.mask(entry, 'TEXT');
+        });
+      }
     }
   }
 
   const patterns = [
     [/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, 'EMAIL'],
-    [/(?:\+91[\s-]?)?[6-9]\d{9}/g, 'PHONE'],
+    [/(?:\+[0-9]{1,3}[()\s.-]*)?[0-9][0-9\s().-]{6}[0-9]/g, 'PHONE'],
     [/\b(?:https?:\/\/|www\.)[^\s,;]+/gi, 'URL'],
     [/\b[A-Z]{5}[0-9]{4}[A-Z]\b/g, 'PAN'],
     [/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, 'AADHAAR'],
   ];
+  const scan = (value) => {
+    if (typeof value === 'string') {
+      for (const [pattern, category] of patterns) {
+        for (const match of value.match(pattern) || []) manager.mask(match, category);
+      }
+      return;
+    }
+    if (Array.isArray(value)) value.forEach(scan);
+    else if (value && typeof value === 'object') Object.values(value).forEach(scan);
+  };
+  scan(resume);
+};
 
-  for (const [pattern, category] of patterns) {
-    output = output.replace(pattern, (match) => manager.mask(match, category));
+const sanitizeValue = (value, manager) => {
+  if (typeof value === 'string') {
+    let output = value;
+    for (const [placeholder, original] of [...manager.mapping.entries()].sort((a, b) => b[1].length - a[1].length)) {
+      if (original.length >= 2) output = output.split(original).join(placeholder);
+    }
+    return output;
   }
-
-  return output;
+  if (Array.isArray(value)) return value.map((entry) => sanitizeValue(entry, manager));
+  if (value && typeof value === 'object') {
+    const result = {};
+    for (const [key, entry] of Object.entries(value)) result[key] = sanitizeValue(entry, manager);
+    return result;
+  }
+  return value;
 };
 
 const sanitizeResume = (resume) => {
   const manager = new PlaceholderManager();
-  const sanitized = clone(resume);
-
-  const header = sanitized.content?.header;
-  if (header) {
-    for (const field of ['name', 'email', 'contact', 'location', 'link']) {
-      if (header[field]) header[field] = manager.mask(header[field], field.toUpperCase());
-    }
-  }
-
-  for (const section of sanitized.content?.sections || []) {
-    if (section.id === 'experience') {
-      for (const item of section.items || []) {
-        if (item.company) item.company = manager.mask(item.company, 'COMPANY');
-        if (item.location) item.location = manager.mask(item.location, 'LOCATION');
-        if (item.link) item.link = manager.mask(item.link, 'URL');
-        item.description = (item.description || []).map((text) => maskTextPatterns(text, manager));
-      }
-    } else if (section.id === 'projects') {
-      for (const item of section.items || []) {
-        if (item.link) item.link = manager.mask(item.link, 'URL');
-        item.description = (item.description || []).map((text) => maskTextPatterns(text, manager));
-      }
-    } else if (section.id === 'summary') {
-      for (const item of section.items || []) {
-        item.text = maskTextPatterns(item.text, manager);
-      }
-    } else if (section.id === 'education') {
-      for (const item of section.items || []) {
-        if (item.degree) item.degree = manager.mask(item.degree, 'EDUCATION');
-        if (item.location) item.location = maskTextPatterns(item.location, manager);
-      }
-    } else if (section.id === 'social') {
-      for (const item of section.items || []) {
-        if (item.link) item.link = manager.mask(item.link, 'URL');
-      }
-    } else if (section.id === 'trainingCourses') {
-      for (const item of section.items || []) {
-        if (item.title) item.title = manager.mask(item.title, 'EDUCATION');
-        if (item.link) item.link = manager.mask(item.link, 'URL');
-      }
-    } else if (section.id === 'achievements') {
-      for (const item of section.items || []) {
-        item.description = maskTextPatterns(item.description, manager);
-      }
-    }
-  }
-
-  return { sanitized, manager };
+  collectCandidateStrings(resume, manager);
+  return { sanitized: sanitizeValue(resume, manager), manager };
 };
 
-module.exports = {
-  PlaceholderManager,
-  sanitizeResume,
-};
+const sanitizeInstruction = (instruction, manager) =>
+  sanitizeValue(instruction, manager);
+
+module.exports = { PlaceholderManager, sanitizeResume, sanitizeInstruction };

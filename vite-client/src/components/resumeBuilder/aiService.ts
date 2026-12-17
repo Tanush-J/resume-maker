@@ -83,8 +83,9 @@ export const generateAIEdit = (
   instruction: string,
   provider: AIProvider,
   byokKey?: string,
+  resume?: ResumeDocument,
 ) =>
   requestJson('/api/ai/edit', {
     method: 'POST',
-    body: JSON.stringify({ resumeId, instruction, provider, byokKey }),
+    body: JSON.stringify({ resumeId, instruction, provider, byokKey, resume }),
   }) as Promise<AIEditResult>;

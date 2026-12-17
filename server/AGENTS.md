@@ -79,3 +79,11 @@ FIREBASE_PRIVATE_KEY="...\n..."
 ```
 
 `FIREBASE_PRIVATE_KEY` literal `\n` sequences are unescaped at startup; startup throws if credentials are missing.
+
+## AI backend hardening
+
+- AI edits accept the authenticated user's current submitted draft; do not replace it with an older Firestore snapshot.
+- Resume PII uses the server-side two-pass sanitizer and instruction text uses the same placeholder registry.
+- Provider names are allowlisted (`gemini`, `openrouter`). Gemini keys use the `x-goog-api-key` header.
+- Patch responses are strict JSON objects; apply only the supported single operation after validating targets and resulting resume.
+- Never log resume content, prompts, provider payloads, API keys, or placeholder mappings.

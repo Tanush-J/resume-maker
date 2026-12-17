@@ -2,7 +2,7 @@
 
 import classes from './buildResume.module.css';
 import MainResume from './mainResume.tsx';
-import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { auth } from '../../firebase';
 import { getResume, loadOrCreateResume, MAX_RESUME_NAME_LENGTH, renameResume, saveResume } from './resumeRepository';
@@ -199,6 +199,19 @@ const BuildResume = () => {
   const [aiStatus, setAiStatus] = useState('');
   const [aiUsage, setAiUsage] = useState<AIUsage | null>(null);
   const [isAiComposing, setIsAiComposing] = useState(false);
+  const [isAiPreviewStale, setIsAiPreviewStale] = useState(false);
+  const aiDraftRevision = useRef(0);
+  const aiDraftHash = useRef('');
+  const aiDraftRevisionAtStart = useRef<number | null>(null);
+
+  const contentHash = (value: ResumeDocument) =>
+    JSON.stringify(value);
+
+  useEffect(() => {
+    if (!resume) return;
+    aiDraftRevision.current += 1;
+    aiDraftHash.current = contentHash(resume);
+  }, [resume]);
 
   // Drag sensor: require a small movement before a drag starts so plain
   // clicks on the row's buttons still work reliably.
@@ -575,6 +588,9 @@ const BuildResume = () => {
     setAiBusy(true);
     setAiError(null);
     setAiPreview(null);
+    setIsAiPreviewStale(false);
+    aiDraftRevisionAtStart.current = aiDraftRevision.current;
+    aiDraftHash.current = contentHash(resume);
     setAiStatus('Generating a resume edit...');
     try {
       const result = await generateAIEdit(
@@ -582,9 +598,15 @@ const BuildResume = () => {
         aiInstruction.trim(),
         aiProvider,
         aiMode === 'byok' ? aiByokKey.trim() : undefined,
+        structuredClone(resume),
       );
+      const isStale = aiDraftRevisionAtStart.current !== aiDraftRevision.current
+        || aiDraftHash.current !== contentHash(resume);
       setAiPreview(result);
-      setAiStatus('Edit ready for review.');
+      setIsAiPreviewStale(isStale);
+      setAiStatus(isStale
+        ? 'The draft changed while AI was generating. This proposal is stale; review it or rerun on the latest draft.'
+        : 'Edit ready for review.');
       void getAIUsage().then(setAiUsage).catch(() => undefined);
     } catch (error) {
       setAiError(error instanceof Error ? error.message : 'Unable to generate an AI edit.');
@@ -612,7 +634,12 @@ const BuildResume = () => {
   };
 
   const applyAiPreview = () => {
-    if (!resume || !aiPreview) return;
+    if (!resume || !aiPreview || isAiPreviewStale) {
+      setAiError(isAiPreviewStale
+        ? 'The draft changed during generation. Rerun AI on the latest draft instead of applying this stale result.'
+        : 'No AI edit is available to apply.');
+      return;
+    }
     setAiUndoSnapshot(structuredClone(resume));
     setResume(structuredClone(aiPreview.updatedResume));
     invalidateLayoutArtifacts();
@@ -835,14 +862,14 @@ const BuildResume = () => {
 
                       {aiPreview && (
                         <Alert
-                          type="info"
+                          type={isAiPreviewStale ? 'warning' : 'info'}
                           showIcon
-                          message="Review the proposed edit"
+                          message={isAiPreviewStale ? 'Stale AI proposal' : 'Review the proposed edit'}
                           description={
                             <Flex vertical gap={12} style={{ marginTop: 8 }}>
                               <Typography.Text>{aiPreview.explanation}</Typography.Text>
                               <Flex gap={8}>
-                                <Button type="primary" size="small" onClick={applyAiPreview}>Apply edit</Button>
+                                <Button type="primary" size="small" disabled={isAiPreviewStale} onClick={applyAiPreview}>Apply edit</Button>
                                 <Button
                                   size="small"
                                   onClick={() => {

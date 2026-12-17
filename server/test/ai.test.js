@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { sanitizeResume } = require('../ai/privacy');
+const { sanitizeResume, sanitizeInstruction } = require('../ai/privacy');
 const { validatePatch } = require('../ai/schema');
 
 const sampleResume = {
@@ -86,6 +86,44 @@ test('AI patch validation rejects protected whole-resume changes', () => {
     () => validatePatch({
       explanation: 'Replace everything.',
       changes: [{ operation: 'update_header', name: 'Mallory' }],
+    }),
+    (error) => error.code === 'INVALID_AI_OPERATION',
+  );
+});
+
+test('privacy masking is order-independent and instruction values share the mapping', () => {
+  const resume = {
+    ...sampleResume,
+    content: {
+      header: sampleResume.content.header,
+      sections: [
+        {
+          id: 'experience',
+          record: 'ExperienceSection',
+          enabled: true,
+          column: 0,
+          name: 'Experience',
+          items: [{ id: 'experience-1', company: 'Acme Technologies', description: ['Rahul Sharma led Acme Technologies.'] }],
+        },
+        ...sampleResume.content.sections,
+      ],
+    },
+  };
+  const { sanitized, manager } = sanitizeResume(resume);
+  const serialized = JSON.stringify(sanitized);
+  assert.equal(serialized.includes('Rahul Sharma'), false);
+  assert.equal(serialized.includes('rahul@example.com'), false);
+  assert.equal(serialized.includes('Acme Technologies'), false);
+  const instruction = sanitizeInstruction('Make Rahul Sharma emphasize Acme Technologies.', manager);
+  assert.equal(instruction.includes('Rahul Sharma'), false);
+  assert.equal(instruction.includes('Acme Technologies'), false);
+});
+
+test('AI patch validation rejects extra operation keys', () => {
+  assert.throws(
+    () => validatePatch({
+      explanation: 'Unsafe edit.',
+      changes: [{ operation: 'update_summary', itemId: 'summary-1', text: 'Text', ownerId: 'attacker' }],
     }),
     (error) => error.code === 'INVALID_AI_OPERATION',
   );

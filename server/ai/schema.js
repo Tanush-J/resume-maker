@@ -22,6 +22,9 @@ const validatePatch = (rawPatch) => {
   if (!isPlainObject(rawPatch)) {
     throw httpError(422, 'INVALID_AI_OPERATION', 'AI output must be an object.');
   }
+  if (Object.keys(rawPatch).some((key) => key !== 'explanation' && key !== 'changes')) {
+    throw httpError(422, 'INVALID_AI_OPERATION', 'AI output contains unexpected keys.');
+  }
   if (typeof rawPatch.explanation !== 'string' || rawPatch.explanation.length > 500) {
     throw httpError(422, 'INVALID_AI_OPERATION', 'The explanation is missing or too long.');
   }
@@ -39,10 +42,12 @@ const validatePatch = (rawPatch) => {
 
   switch (change.operation) {
     case 'update_summary':
+      if (Object.keys(change).some((key) => !['operation', 'itemId', 'text'].includes(key))) throw httpError(422, 'INVALID_AI_OPERATION', 'summary change contains unexpected keys.');
       if (typeof change.itemId !== 'string') throw httpError(422, 'INVALID_AI_OPERATION', 'summary itemId is required.');
       assertString(change.text, 'summary text', 3000);
       break;
     case 'update_experience_description':
+      if (Object.keys(change).some((key) => !['operation', 'itemId', 'description'].includes(key))) throw httpError(422, 'INVALID_AI_OPERATION', 'experience change contains unexpected keys.');
       if (typeof change.itemId !== 'string') throw httpError(422, 'INVALID_AI_OPERATION', 'experience itemId is required.');
       if (!Array.isArray(change.description) || change.description.length > 20) {
         throw httpError(422, 'INVALID_AI_OPERATION', 'experience description must be an array of at most 20 bullets.');
@@ -50,6 +55,7 @@ const validatePatch = (rawPatch) => {
       change.description.forEach((bullet, index) => assertString(bullet, `experience description[${index}]`, 1000));
       break;
     case 'update_project_description':
+      if (Object.keys(change).some((key) => !['operation', 'itemId', 'description'].includes(key))) throw httpError(422, 'INVALID_AI_OPERATION', 'project change contains unexpected keys.');
       if (typeof change.itemId !== 'string') throw httpError(422, 'INVALID_AI_OPERATION', 'project itemId is required.');
       if (!Array.isArray(change.description) || change.description.length > 20) {
         throw httpError(422, 'INVALID_AI_OPERATION', 'project description must be an array of at most 20 bullets.');
@@ -57,12 +63,14 @@ const validatePatch = (rawPatch) => {
       change.description.forEach((bullet, index) => assertString(bullet, `project description[${index}]`, 1000));
       break;
     case 'update_skills':
+      if (Object.keys(change).some((key) => !['operation', 'tags'].includes(key))) throw httpError(422, 'INVALID_AI_OPERATION', 'skills change contains unexpected keys.');
       if (!Array.isArray(change.tags) || change.tags.length > 50) {
         throw httpError(422, 'INVALID_AI_OPERATION', 'skills tags must be an array of at most 50 items.');
       }
       change.tags.forEach((tag, index) => assertString(tag, `skill tag[${index}]`, 100));
       break;
     case 'update_achievement_description':
+      if (Object.keys(change).some((key) => !['operation', 'itemId', 'description'].includes(key))) throw httpError(422, 'INVALID_AI_OPERATION', 'achievement change contains unexpected keys.');
       if (typeof change.itemId !== 'string') throw httpError(422, 'INVALID_AI_OPERATION', 'achievement itemId is required.');
       assertString(change.description, 'achievement description', 2000);
       break;
