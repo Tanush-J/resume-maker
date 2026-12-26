@@ -65,10 +65,6 @@
 }
 
 @media screen and (max-width: 600px) {
-    .resumeDocument .resumePage {
-        padding: 16px 16px 0 !important;
-    }
-
     .resumeDocument .professionalTemplate .pItemHeaderRow {
         flex-wrap: wrap;
     }

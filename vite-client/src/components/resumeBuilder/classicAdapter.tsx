@@ -33,6 +33,7 @@ import {
   type ResumeTemplateAdapter,
   type TemplateAdapterCallbacks,
 } from './templates';
+import { AIProposalInline } from './aiProposalInline';
 
 // ─── Continuation metadata (explicit — the server must not sniff ids) ────────
 
@@ -185,7 +186,14 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
     callbacks: TemplateAdapterCallbacks,
   ): LayoutRegion<ReactNode>[] {
     const { content } = resume;
-    const { onChange, onSelectEditor } = callbacks;
+    const { onChange, onSelectEditor, aiProposals = [], onAcceptAiProposal, onRejectAiProposal } = callbacks;
+    const proposalFor = (operation: string, itemId?: string) =>
+      aiProposals.find((proposal) =>
+        !proposal.stale
+        && proposal.resumeId === resume.id
+        && proposal.change.operation === operation
+        && (!itemId || proposal.change.itemId === itemId),
+      );
 
     // ── Placement helpers (derived from the generic sections array) ──
     const sectionFor = (id: Parameters<typeof sectionById>[1]) => sectionById(content.sections, id);
@@ -197,18 +205,34 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
       makeSectionHeading('summary', 'main', 'resumeSummarySection', 'Summary'),
       ...(summarySection?.items ?? []).flatMap((summary, index) => {
         const sectionIndex = content.sections.indexOf(summarySection!);
+        const proposal = proposalFor('update_summary', summary.id);
         return summary.text
           ? [makeBlock(
               `summary-${index}`,
               'main',
               <div className="resumeSummarySection">
                 <div className="itemObject" onClick={() => onSelectEditor?.({ type: 'summary', id: summary.id })}>
-                  <EditableText
-                    onChange={(value) => onChange(`sections.${sectionIndex}.items.${index}.text`, value)}
-                    editable
-                    tag="p"
-                    value={summary.text}
-                  />
+                  {proposal && onAcceptAiProposal && onRejectAiProposal ? (
+                    <AIProposalInline
+                      proposal={proposal}
+                      onAccept={onAcceptAiProposal}
+                      onReject={onRejectAiProposal}
+                      proposedContent={(
+                        <EditableText
+                          editable={false}
+                          tag="p"
+                          value={typeof proposal.change.text === 'string' ? proposal.change.text : summary.text}
+                        />
+                      )}
+                    />
+                  ) : (
+                    <EditableText
+                      onChange={(value) => onChange(`sections.${sectionIndex}.items.${index}.text`, value)}
+                      editable
+                      tag="p"
+                      value={summary.text}
+                    />
+                  )}
                 </div>
               </div>,
             )]
@@ -223,10 +247,30 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
       ...(experienceSection?.items ?? []).flatMap((experience, index) => {
         const sectionIndex = content.sections.indexOf(experienceSection!);
         const itemPath = `sections.${sectionIndex}.items.${index}`;
+        const proposal = proposalFor('update_experience_description', experience.id);
+        const proposedDescription = proposal && Array.isArray(proposal.change.description)
+          ? proposal.change.description
+          : experience.description;
 
         // Semantic item container: head (header + first bullet) is atomic;
         // remaining bullets flow to subsequent pages if needed.
-        const bullets = experience.description.length ? experience.description : [''];
+        const bullets = proposedDescription.length ? proposedDescription : [''];
+        const headBullets = proposal ? bullets : bullets.slice(0, 1);
+        const bulletContent = (
+          <ul>
+            {headBullets.map((bullet, bulletIndex) => (
+              proposal
+                ? <li key={`proposal-${bulletIndex}`}>{bullet}</li>
+                : <EditableText
+                    key={`bullet-${bulletIndex}`}
+                    onChange={(value) => onChange(`${itemPath}.description.${bulletIndex}`, value)}
+                    editable
+                    tag="li"
+                    value={bullet}
+                  />
+            ))}
+          </ul>
+        );
         const head = makeBlock(
           `${experience.id}-head`,
           'main',
@@ -243,20 +287,20 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
                   {experience.location && <span><i className="fa-solid fa-location-dot" /><EditableText tag="span" value={experience.location} onChange={(value) => onChange(`${itemPath}.location`, value)} editable /></span>}
                   {experience.link && <a className="experienceItemLink" target="_blank" href={experience.link} rel="noreferrer"><i className="fa-solid fa-link" />Link</a>}
                 </div>
-                <ul>
-                  <EditableText
-                    onChange={(value) => onChange(`${itemPath}.description.0`, value)}
-                    editable
-                    tag="li"
-                    value={bullets[0]}
+                {proposal && onAcceptAiProposal && onRejectAiProposal ? (
+                  <AIProposalInline
+                    proposal={proposal}
+                    onAccept={onAcceptAiProposal}
+                    onReject={onRejectAiProposal}
+                    proposedContent={bulletContent}
                   />
-                </ul>
+                ) : bulletContent}
               </div>
             </div>
           </>,
         );
 
-        const flowingBullets = bullets.slice(1).map((listItem, flowIndex) =>
+        const flowingBullets = proposal ? [] : bullets.slice(1).map((listItem, flowIndex) =>
           makeBlock(
             `${experience.id}-bullet-${flowIndex + 1}`,
             'main',
@@ -304,8 +348,28 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
       ...visibleProjects.flatMap(({ project, originalIndex }, visibleIndex) => {
         const sectionIndex = content.sections.indexOf(projectsSection!);
         const itemPath = `sections.${sectionIndex}.items.${originalIndex}`;
+        const proposal = proposalFor('update_project_description', project.id);
+        const proposedDescription = proposal && Array.isArray(proposal.change.description)
+          ? proposal.change.description
+          : project.description;
 
-        const bullets = project.description.length ? project.description : [''];
+        const bullets = proposedDescription.length ? proposedDescription : [''];
+        const headBullets = proposal ? bullets : bullets.slice(0, 1);
+        const bulletContent = (
+          <ul>
+            {headBullets.map((bullet, bulletIndex) => (
+              proposal
+                ? <li key={`proposal-${bulletIndex}`}>{bullet}</li>
+                : <EditableText
+                    key={`bullet-${bulletIndex}`}
+                    onChange={(value) => onChange(`${itemPath}.description.${bulletIndex}`, value)}
+                    editable
+                    tag="li"
+                    value={bullet}
+                  />
+            ))}
+          </ul>
+        );
         const head = makeBlock(
           `${project.id}-head`,
           'main',
@@ -318,20 +382,20 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
                     <i className="fa-solid fa-link fa-xs" />{project.link}
                   </a>
                 </div>
-                <ul>
-                  <EditableText
-                    onChange={(value) => onChange(`${itemPath}.description.0`, value)}
-                    editable
-                    tag="li"
-                    value={bullets[0]}
+                {proposal && onAcceptAiProposal && onRejectAiProposal ? (
+                  <AIProposalInline
+                    proposal={proposal}
+                    onAccept={onAcceptAiProposal}
+                    onReject={onRejectAiProposal}
+                    proposedContent={bulletContent}
                   />
-                </ul>
+                ) : bulletContent}
               </div>
             </div>
           </>,
         );
 
-        const flowingBullets = bullets.slice(1).map((listItem, flowIndex) =>
+        const flowingBullets = proposal ? [] : bullets.slice(1).map((listItem, flowIndex) =>
           makeBlock(
             `${project.id}-bullet-${flowIndex + 1}`,
             'main',
@@ -369,6 +433,10 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
 
     // ── Sidebar blocks ──
     const skillsSection = sectionFor('skills') as SkillsSection | undefined;
+    const skillsProposal = proposalFor('update_skills');
+    const displayedSkills = skillsProposal && Array.isArray(skillsProposal.change.tags)
+      ? skillsProposal.change.tags
+      : (skillsSection?.items?.[0]?.tags ?? []);
     const skillsBlock = isVisible('skills')
       ? makeBlock(
           'skills',
@@ -376,7 +444,20 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
           <div className="resumeSkillSection">
             <div className="sectionHeading"><h2>Skills</h2></div>
             <div className="itemObject skillContainer">
-              {(skillsSection?.items?.[0]?.tags ?? []).map((skill, index) => (
+              {skillsProposal && onAcceptAiProposal && onRejectAiProposal ? (
+                <AIProposalInline
+                  proposal={skillsProposal}
+                  onAccept={onAcceptAiProposal}
+                  onReject={onRejectAiProposal}
+                  proposedContent={
+                    <div className="skillContainer">
+                      {displayedSkills.map((skill, index) => (
+                        <span key={`proposal-skill-${index}`}>{skill}</span>
+                      ))}
+                    </div>
+                  }
+                />
+              ) : displayedSkills.map((skill, index) => (
                 <span key={`skill-${index}`} onClick={() => onSelectEditor?.({ type: 'skill', index })}>
                   <EditableText onChange={(value) => onChange(`sections.${content.sections.indexOf(skillsSection!)}.items.0.tags.${index}`, value)} editable tag="span" value={skill} />
                 </span>
@@ -475,8 +556,9 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
     const achievementsSection = sectionFor('achievements') as AchievementsSection | undefined;
     const achievementParts: LayoutBlock<ReactNode>[] = [
       makeSectionHeading('achievements', 'sidebar', 'resumeAchievementsSection', 'Achievements'),
-      ...(achievementsSection?.items ?? []).map((achievement, index) =>
-        makeBlock(
+      ...(achievementsSection?.items ?? []).map((achievement, index) => {
+        const proposal = proposalFor('update_achievement_description', achievement.id);
+        return makeBlock(
           `achievements-${index}`,
           'sidebar',
           <div className="resumeAchievementsSection">
@@ -487,11 +569,18 @@ const classicAdapterImpl: ResumeTemplateAdapter = {
                   <i className="fa-solid fa-link fa-base" />
                 </EditableLink>
               </div>
-              <p>{achievement.description}</p>
+              {proposal && onAcceptAiProposal && onRejectAiProposal ? (
+                <AIProposalInline
+                  proposal={proposal}
+                  onAccept={onAcceptAiProposal}
+                  onReject={onRejectAiProposal}
+                  proposedContent={<p>{proposal.change.description}</p>}
+                />
+              ) : <p>{achievement.description}</p>}
             </div>
           </div>,
-        ),
-      ),
+        );
+      }),
     ];
 
     // ── Assemble: route each block to the correct region by column ──

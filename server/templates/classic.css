@@ -44,17 +44,16 @@
   --resume-line-height: 1.2;
 
   /* Sizes */
-  --resume-size-name: 38px;
-  --resume-size-section: 14px;
-  --resume-size-item: 18px;
-  --resume-size-bullet: 13px;
+  --resume-size-name: 3.8em;
+  --resume-size-section: 1.3em;
+  --resume-size-item: 1.2em;
+  --resume-size-subitem: 1.1em;
 
   /* Spacing */
   --resume-space-section: 14px;
   --resume-space-item: 8px;
   --resume-space-bullet: 0;
   --resume-sidebar-width: 40%;
-  --resume-column-gap: 24px;
 }
 
 /* ── 1. Page shell ─────────────────────────────────────────────────────────── */
@@ -165,7 +164,6 @@
 .resumeInfoBody {
   display: grid;
   grid-template-columns: minmax(0, calc(100% - var(--resume-sidebar-width))) minmax(0, var(--resume-sidebar-width));
-  column-gap: var(--resume-column-gap);
   align-items: start;
 }
 
@@ -177,6 +175,7 @@
 
 .sectionHeading > h2 {
   border-bottom: 3px solid black;
+  font-size: var(--resume-size-section);
 }
 
 /* Page-continuation heading (repeated when a section spans >1 page) */
@@ -225,7 +224,7 @@
   gap: 0 8px;
   margin-top: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--resume-font-size);
 }
 
 .itemObject {
@@ -241,11 +240,12 @@
 }
 
 .itemObject h3 {
-  font-size: 18px;
+  font-size: var(--resume-size-item);
   font-weight: 500;
 }
 
 .itemObject h4 {
+  font-size: var(--resume-size-subitem);
   margin: 0;
   color: var(--resume-color-accent);
   display: flex;
@@ -268,7 +268,7 @@
 .itemObject .experienceItemLink { color: var(--resume-color-accent); }
 
 .itemObject li {
-  font-size: 13px;
+  font-size: var(--resume-font-size);
   color: var(--p-color);
 }
 
@@ -285,7 +285,7 @@
 }
 
 .socialIconContainer p {
-  font-size: 15px;
+  font-size: 1.15em;
   font-weight: 700;
   margin: 0;
 }
@@ -335,7 +335,7 @@
 }
 
 .educationItemGpa > p {
-  font-size: 11px;
+  font-size: var(--resume-font-size);
   font-weight: 400;
   text-align: center;
 }
@@ -345,11 +345,16 @@
   font-weight: 700;
 }
 
-.resumeSummarySection p,
+.resumeSummarySection p {
+  margin: 0;
+  padding: 0;
+  color: var(--p-color);
+}
+
 .resumeTrainingCoursesSection p,
 .resumeAchievementsSection p {
   margin: 0;
-  padding-top: 4px;
+  padding-bottom: 4px;
   color: var(--p-color);
 }
 
@@ -377,4 +382,61 @@
 * {
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
+}
+/* Editor-only AI proposal presentation */
+.aiProposalInline {
+  border-left: 2px solid #4c84ff;
+  padding: 4px 6px 4px 8px;
+  margin: 2px 0;
+  background: rgba(76, 132, 255, 0.055);
+}
+.aiProposalBadge {
+  display: inline-block;
+  color: #315fa8;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.aiProposalContent,
+.aiProposalContent p,
+.aiProposalContent li,
+.aiProposalContent span {
+  margin: 0;
+}
+.aiProposalComparison {
+  margin-top: 3px;
+  color: #666;
+  font-size: 8.5px;
+}
+.aiProposalComparison summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.aiProposalComparison pre {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  color: #777;
+  font-size: 8.5px;
+}
+.aiProposalActions {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.aiProposalActions button {
+  border: 1px solid #a9bddd;
+  border-radius: 3px;
+  background: #fff;
+  color: #315fa8;
+  font-size: 8.5px;
+  line-height: 18px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.aiProposalActions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }

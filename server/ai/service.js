@@ -1,9 +1,10 @@
 'use strict';
 
-const { sanitizeResume, sanitizeInstruction } = require('./privacy');
+const { sanitizeResume, sanitizeInstruction, sanitizeValue } = require('./privacy');
 const { validatePatch } = require('./schema');
 const { createProvider } = require('./providers');
 const { validateResume } = require('../validation');
+const { logAiDiagnostics } = require('./diagnostics');
 
 const activeRequests = new Set();
 
@@ -154,6 +155,22 @@ const editResume = async ({ db, uid, resumeId, resume, instruction, provider = '
   const correlationId = `${uid.slice(0, 8)}-${Date.now().toString(36)}`;
   let result;
   let providerRecord = { provider, mode: byokKey ? 'byok' : 'shared', status: 'error' };
+  let diagnosticsManager = null;
+  let diagnosticsRecord = {
+    requestId: correlationId,
+    provider,
+    model: providerRecord.model,
+    timestamp: new Date().toISOString(),
+    retryCount: 0,
+    responseStatus: null,
+    validationStatus: 'pending',
+    systemPrompt: null,
+    userPrompt: null,
+    resumeContext: null,
+    finalProviderPayload: null,
+    generationConfig: null,
+    sanitizedModelResponse: null,
+  };
   try {
     if (!resume || typeof resume !== 'object') throw httpError(422, 'INVALID_RESUME', 'A current resume draft is required.');
     if (resume.id !== resumeId) throw httpError(422, 'INVALID_RESUME', 'The resume draft ID does not match the route resume ID.');
@@ -169,12 +186,17 @@ const editResume = async ({ db, uid, resumeId, resume, instruction, provider = '
     if (config.mode === 'shared') await consumeSharedQuota(db, uid);
 
     const { sanitized, manager } = sanitizeResume({ ...resume, ownerId: uid });
+    diagnosticsManager = manager;
     const sanitizedInstruction = sanitizeInstruction(instruction.trim(), manager);
     const timeoutMs = Number(process.env.AI_REQUEST_TIMEOUT_MS || 30000);
     const aiProvider = createProvider({ provider, apiKey: config.key, timeoutMs });
     providerRecord.model = provider === 'gemini'
       ? (process.env.GEMINI_MODEL || 'gemini-4-hydrogen')
       : (process.env.OPENROUTER_MODEL || 'openrouter/free');
+    diagnosticsRecord.model = providerRecord.model;
+    diagnosticsRecord.systemPrompt = systemPrompt;
+    diagnosticsRecord.resumeContext = sanitized;
+    diagnosticsRecord.userPrompt = sanitizedInstruction;
 
     let providerResult;
     try {
@@ -183,7 +205,13 @@ const editResume = async ({ db, uid, resumeId, resume, instruction, provider = '
         resume: sanitized,
         instruction: sanitizedInstruction,
       });
+      diagnosticsRecord.finalProviderPayload = providerResult.providerDiagnostics?.payload || null;
+      diagnosticsRecord.generationConfig = providerResult.providerDiagnostics?.generationConfig || null;
+      diagnosticsRecord.responseStatus = providerResult.providerDiagnostics?.responseStatus || null;
     } catch (error) {
+      diagnosticsRecord.finalProviderPayload = error.providerDiagnostics?.payload || null;
+      diagnosticsRecord.generationConfig = error.providerDiagnostics?.generationConfig || null;
+      diagnosticsRecord.responseStatus = error.providerDiagnostics?.responseStatus || null;
       if (error.code === 'INVALID_PROVIDER') throw error;
       throw error;
     }
@@ -197,16 +225,24 @@ const editResume = async ({ db, uid, resumeId, resume, instruction, provider = '
       if (!['MALFORMED_AI_RESPONSE', 'INVALID_AI_OPERATION', 'UNKNOWN_PLACEHOLDER'].includes(firstError.code)) {
         throw firstError;
       }
+      diagnosticsRecord.retryCount = 1;
+      diagnosticsRecord.validationStatus = 'retrying';
       const retryResult = await aiProvider.generateEdit({
         systemPrompt: `${systemPrompt}\nYour previous response was rejected. Return only valid JSON with exactly one supported operation and no unknown placeholders.`,
         resume: sanitized,
         instruction: sanitizedInstruction,
       });
       providerResult = retryResult;
+      diagnosticsRecord.finalProviderPayload = retryResult.providerDiagnostics?.payload || null;
+      diagnosticsRecord.generationConfig = retryResult.providerDiagnostics?.generationConfig || null;
+      diagnosticsRecord.responseStatus = retryResult.providerDiagnostics?.responseStatus || null;
       patch = validatePatch(parseModelJson(providerResult.text));
       updatedResume = applyPatch({ ...resume, ownerId: uid }, patch, manager);
     }
 
+    manager.assertNoUnknownPlaceholders(providerResult.text);
+    diagnosticsRecord.sanitizedModelResponse = sanitizeValue(providerResult.text, manager);
+    diagnosticsRecord.validationStatus = 'passed';
     providerRecord.status = 'success';
     providerRecord.inputTokens = providerResult.usage?.inputTokens;
     providerRecord.outputTokens = providerResult.usage?.outputTokens;
@@ -221,9 +257,27 @@ const editResume = async ({ db, uid, resumeId, resume, instruction, provider = '
     };
   } catch (error) {
     providerRecord.errorCode = error.code || 'AI_REQUEST_FAILED';
+    diagnosticsRecord.validationStatus = ['MALFORMED_AI_RESPONSE', 'INVALID_AI_OPERATION', 'UNKNOWN_PLACEHOLDER'].includes(error.code)
+      ? 'failed'
+      : diagnosticsRecord.validationStatus;
+    diagnosticsRecord.error = {
+      code: error.code || 'AI_REQUEST_FAILED',
+      message: error.message || 'Unable to complete the AI edit.',
+    };
+    if (error.providerDiagnostics) {
+      diagnosticsRecord.finalProviderPayload = error.providerDiagnostics.payload || diagnosticsRecord.finalProviderPayload;
+      diagnosticsRecord.generationConfig = error.providerDiagnostics.generationConfig || diagnosticsRecord.generationConfig;
+      diagnosticsRecord.responseStatus = error.providerDiagnostics.responseStatus || diagnosticsRecord.responseStatus;
+    }
     throw error;
   } finally {
     activeRequests.delete(uid);
+    diagnosticsRecord.durationMs = Date.now() - startedAt;
+    try {
+      logAiDiagnostics(diagnosticsRecord, diagnosticsManager);
+    } catch {
+      // Diagnostics are best-effort and must never change AI editing behavior.
+    }
     try {
       await recordUsage(db, uid, providerRecord);
     } catch (usageError) {

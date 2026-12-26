@@ -64,6 +64,7 @@ See `server/AGENTS.md` for details.
 
 - Backend env vars documented in `server/.env.example` — required: `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (startup fails fast if missing)
 - Frontend env: optional `VITE_API_URL` (defaults to `http://localhost:5000`)
+- Backend AI diagnostics: `AI_PROMPT_LOGGING` (`false` disables logging); `AI_PROMPT_LOG_LEVEL` (`off|metadata|full`). Development defaults to full, production to metadata.
 
 ## AGENTS.md Maintenance
 

@@ -8,11 +8,8 @@ const PROFESSIONAL_CSS = fs.readFileSync(path.join(__dirname, 'professional.css'
 const PAGE = {
   widthPx: 794,
   heightPx: 1123,
-  paddingTop: 60,
-  paddingRight: 60,
-  paddingBottom: 0,
-  paddingLeft: 60,
 };
+const DEFAULT_PAGE_MARGIN = 60;
 
 const buildDesignOverrideCss = (resume) => {
   const overrides = resume.designOverrides ?? {};
@@ -32,15 +29,16 @@ const buildDesignOverrideCss = (resume) => {
 }`;
 };
 
-const getPageStyle = (layoutPlan) => {
+const getPageStyle = (layoutPlan, resume) => {
   const page = layoutPlan?.page;
   const width = page?.width ?? PAGE.widthPx;
   const height = page?.height ?? PAGE.heightPx;
   const padding = page?.padding;
-  const top = padding?.top ?? PAGE.paddingTop;
-  const right = padding?.right ?? PAGE.paddingRight;
-  const bottom = padding?.bottom ?? PAGE.paddingBottom;
-  const left = padding?.left ?? PAGE.paddingLeft;
+  const margin = resume.designOverrides?.pageMargin ?? DEFAULT_PAGE_MARGIN;
+  const top = padding?.top ?? margin;
+  const right = padding?.right ?? margin;
+  const bottom = padding?.bottom ?? margin;
+  const left = padding?.left ?? margin;
   return `width:${width}px; min-height:${height}px; padding:${top}px ${right}px ${bottom}px ${left}px; box-sizing:border-box; background:white; margin:0 auto; page-break-after:always;`;
 };
 
@@ -235,7 +233,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
       </div>
     </div>`;
 
-  const pageStyle = getPageStyle(layoutPlan);
+  const pageStyle = getPageStyle(layoutPlan, resume);
   const css = `${PROFESSIONAL_CSS}\n${buildDesignOverrideCss(resume)}`;
 
   // ── Plan-driven rendering (exact parity with client DOM measurements) ──────

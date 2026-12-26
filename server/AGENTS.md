@@ -87,3 +87,4 @@ FIREBASE_PRIVATE_KEY="...\n..."
 - Provider names are allowlisted (`gemini`, `openrouter`). Gemini keys use the `x-goog-api-key` header.
 - Patch responses are strict JSON objects; apply only the supported single operation after validating targets and resulting resume.
 - Never log resume content, prompts, provider payloads, API keys, or placeholder mappings.
+- AI prompt diagnostics are opt-in or environment-defaulted and must log only sanitized provider payloads; no raw resume, instruction, placeholder mapping, credentials, or hydrated response may reach logs.

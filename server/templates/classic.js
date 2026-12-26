@@ -8,11 +8,8 @@ const CLASSIC_CSS = fs.readFileSync(path.join(__dirname, 'classic.css'), 'utf8')
 const PAGE = {
   widthPx: 794,
   heightPx: 1123,
-  paddingTop: 60,
-  paddingRight: 60,
-  paddingBottom: 0,
-  paddingLeft: 60,
 };
+const DEFAULT_PAGE_MARGIN = 60;
 
 const buildDesignOverrideCss = (resume) => {
   const overrides = resume.designOverrides ?? {};
@@ -22,7 +19,6 @@ const buildDesignOverrideCss = (resume) => {
   const sectionSpacing = overrides.sectionSpacing ?? 14;
   const itemSpacing = overrides.itemSpacing ?? 8;
   const sidebarWidth = overrides.sidebarWidth ?? 40;
-  const columnGap = overrides.columnGap ?? 24;
 
   return `
 :root {
@@ -32,23 +28,26 @@ const buildDesignOverrideCss = (resume) => {
   --resume-space-section: ${sectionSpacing}px;
   --resume-space-item: ${itemSpacing}px;
   --resume-sidebar-width: ${sidebarWidth}%;
-  --resume-column-gap: ${columnGap}px;
 }`;
 };
 
-const getPageStyle = (layoutPlan) => {
+const getPageStyle = (layoutPlan, resume) => {
   const page = layoutPlan?.page;
   const width = page?.width ?? PAGE.widthPx;
   const height = page?.height ?? PAGE.heightPx;
   const padding = page?.padding;
-  const top = padding?.top ?? PAGE.paddingTop;
-  const right = padding?.right ?? PAGE.paddingRight;
-  const bottom = padding?.bottom ?? PAGE.paddingBottom;
-  const left = padding?.left ?? PAGE.paddingLeft;
+  const margin = resume.designOverrides?.pageMargin ?? DEFAULT_PAGE_MARGIN;
+  const top = padding?.top ?? margin;
+  const right = padding?.right ?? margin;
+  const bottom = padding?.bottom ?? margin;
+  const left = padding?.left ?? margin;
   return `width:${width}px; min-height:${height}px; padding:${top}px ${right}px ${bottom}px ${left}px; box-sizing:border-box; background:white; margin:0 auto; page-break-after:always;`;
 };
 
-const usableHeight = PAGE.heightPx - PAGE.paddingTop - PAGE.paddingBottom;
+const getUsableHeight = (resume) => {
+  const margin = resume.designOverrides?.pageMargin ?? DEFAULT_PAGE_MARGIN;
+  return PAGE.heightPx - margin * 2;
+};
 
 // ── Content normalization ────────────────────────────────────────────────────
 //
@@ -504,7 +503,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
       </div>
     </div>`;
 
-  const pageStyle = getPageStyle(layoutPlan);
+  const pageStyle = getPageStyle(layoutPlan, resume);
   const css = `${CLASSIC_CSS}\n${buildDesignOverrideCss(resume)}`;
 
   // ── Plan-driven rendering (exact parity with client DOM measurements) ──────
@@ -609,7 +608,7 @@ const renderResumeDocument = (resume, layoutPlan) => {
     const HEADER_H = 110;
     const sentinelFragment = { html: '', height: HEADER_H, sectionId: '', continuationHeadingHtml: '' };
     const allFragments = [sentinelFragment, ...fragments];
-    const rawPages = paginateFragments(allFragments, usableHeight);
+    const rawPages = paginateFragments(allFragments, getUsableHeight(resume));
 
     const mainPages = rawPages.map((pageFragments, i) =>
       i === 0 ? pageFragments.filter((h) => h !== '') : pageFragments

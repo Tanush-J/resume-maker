@@ -31,6 +31,15 @@ export interface AIEditResult {
   };
 }
 
+export interface AIProposal {
+  id: string;
+  resumeId: string;
+  stale: boolean;
+  explanation: string;
+  change: AIEditPatch;
+  original: string | string[];
+}
+
 export interface AISettings {
   defaultProvider: AIProvider;
   sharedConfigured: boolean;

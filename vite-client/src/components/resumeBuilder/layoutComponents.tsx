@@ -222,7 +222,6 @@ export const MeasuredResumePages = ({ page, regions, renderPage, onLayoutPlanCha
     ['--resume-space-section' as string]: `${designOverrides?.sectionSpacing ?? 14}px`,
     ['--resume-space-item' as string]: `${designOverrides?.itemSpacing ?? 8}px`,
     ['--resume-sidebar-width' as string]: `${designOverrides?.sidebarWidth ?? 40}%`,
-    ['--resume-column-gap' as string]: `${designOverrides?.columnGap ?? 24}px`,
   } as CSSProperties;
   const continuationClassName = planMetadata?.templateId === 'professional'
     ? 'professionalTemplate resumeMeasureContinuation'

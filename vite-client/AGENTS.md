@@ -56,3 +56,4 @@ React 19 + TypeScript 5.8 + Vite 7 · Redux Toolkit + react-redux · react-route
 - Send the current resume draft in AI edit requests and keep AI output preview-only.
 - Track the draft revision/hash while generation is in flight; stale proposals must not auto-apply.
 - Apply only through the explicit Apply edit action, preserving undo/edit state.
+- AI proposals are transient editor-only overlays in the existing template adapters. Accept applies one patch to the current local draft; reject/discard removes proposal state without replacing unrelated edits.

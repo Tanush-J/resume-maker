@@ -132,4 +132,4 @@ const sanitizeResume = (resume) => {
 const sanitizeInstruction = (instruction, manager) =>
   sanitizeValue(instruction, manager);
 
-module.exports = { PlaceholderManager, sanitizeResume, sanitizeInstruction };
+module.exports = { PlaceholderManager, sanitizeResume, sanitizeInstruction, sanitizeValue };

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ResumeDesignOverrides, ResumeDocument, ResumeSectionId } from './resumeModel';
 import type { LayoutBlock, LayoutRegion, PageDefinition, PaginatedPage } from './layout';
 import type { EditorSelection } from './resumeEditorPopover';
+import type { AIProposal } from './aiService';
 
 // ─── Template definition ──────────────────────────────────────────────────────
 
@@ -35,6 +36,9 @@ export interface TemplateAdapterCallbacks {
   onChange: (path: string, value: ResumePathValue) => void;
   /** Open the side popover for the given selection. */
   onSelectEditor?: (selection: EditorSelection) => void;
+  aiProposals?: AIProposal[];
+  onAcceptAiProposal?: (proposal: AIProposal) => void;
+  onRejectAiProposal?: (proposal: AIProposal) => void;
 }
 
 // ─── Adapter interface ────────────────────────────────────────────────────────
@@ -110,7 +114,6 @@ export const classicTemplate: ResumeTemplateDefinition = {
     sectionSpacing: 14,
     itemSpacing: 8,
     sidebarWidth: 40,
-    columnGap: 24,
   },
   supportedSections: [
     'summary',

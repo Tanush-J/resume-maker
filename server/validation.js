@@ -45,7 +45,7 @@ const validateDesignOverrides = (designOverrides) => {
   if (!designOverrides || typeof designOverrides !== 'object' || Array.isArray(designOverrides)) {
     throw httpError(422, 'Resume designOverrides must be an object when provided.');
   }
-  const numberFields = ['pageMargin', 'fontSize', 'lineHeight', 'sectionSpacing', 'itemSpacing', 'sidebarWidth', 'columnGap'];
+  const numberFields = ['pageMargin', 'fontSize', 'lineHeight', 'sectionSpacing', 'itemSpacing', 'sidebarWidth'];
   numberFields.forEach((field) => {
     if (designOverrides[field] !== undefined) {
       if (typeof designOverrides[field] !== 'number' || !Number.isFinite(designOverrides[field])) {

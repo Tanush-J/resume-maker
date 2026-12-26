@@ -249,7 +249,6 @@ test('Classic renderer applies resume design overrides and layout-plan page geom
       sectionSpacing: 18,
       itemSpacing: 10,
       sidebarWidth: 35,
-      columnGap: 20,
       pageMargin: 48,
     },
   };
@@ -272,6 +271,19 @@ test('Classic renderer applies resume design overrides and layout-plan page geom
   assert.match(css, /--resume-font-size: 12px/);
   assert.match(css, /--resume-line-height: 1\.4/);
   assert.match(css, /--resume-sidebar-width: 35%/);
+  assert.doesNotMatch(css, /--resume-column-gap/);
+});
+
+test('Classic renderer applies page-margin overrides without a layout plan', () => {
+  const classicResume = {
+    ...sampleResume,
+    templateId: 'classic',
+    designOverrides: { pageMargin: 48 },
+  };
+  const renderer = getTemplateRenderer('classic', 1);
+  const { html } = renderer.render(classicResume);
+
+  assert.match(html, /padding:48px 48px 48px 48px/);
 });
 
 test('Professional renderer applies resume design overrides and layout-plan page geometry', () => {
@@ -305,6 +317,18 @@ test('Professional renderer applies resume design overrides and layout-plan page
   assert.match(css, /\.professionalTemplate \{[\s\S]*--resume-font-body: 'Arial', Arial, sans-serif/);
   assert.match(css, /--resume-font-size: 11px/);
   assert.match(css, /--resume-line-height: 1\.35/);
+});
+
+test('Professional renderer applies page-margin overrides without a layout plan', () => {
+  const professionalResume = {
+    ...sampleResume,
+    templateId: 'professional',
+    designOverrides: { pageMargin: 48 },
+  };
+  const renderer = getTemplateRenderer('professional', 1);
+  const { html } = renderer.render(professionalResume);
+
+  assert.match(html, /padding:48px 48px 48px 48px/);
 });
 
 test('Client and server canonical template CSS copies stay in sync', () => {

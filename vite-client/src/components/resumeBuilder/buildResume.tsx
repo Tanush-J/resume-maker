@@ -62,6 +62,7 @@ import {
   getAIUsage,
   testAIProvider,
   type AIEditResult,
+  type AIProposal,
   type AIProvider,
   type AIUsage,
 } from './aiService';
@@ -194,6 +195,7 @@ const BuildResume = () => {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiPreview, setAiPreview] = useState<AIEditResult | null>(null);
+  const [aiProposals, setAiProposals] = useState<AIProposal[]>([]);
   const [aiUndoSnapshot, setAiUndoSnapshot] = useState<ResumeDocument | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState('');
@@ -574,6 +576,62 @@ const BuildResume = () => {
     setIsSidebarOpen(!isSidebarOpen);
   };
 
+  const getProposalOriginal = (draft: ResumeDocument, change: AIEditResult['patch']['change']): string | string[] => {
+    if (change.operation === 'update_summary') {
+      const item = (sectionById(draft.content.sections, 'summary')?.items ?? [])
+        .find((entry) => entry.id === change.itemId) as { text?: string } | undefined;
+      return item?.text ?? '';
+    }
+    if (change.operation === 'update_experience_description') {
+      const item = (sectionById(draft.content.sections, 'experience')?.items ?? [])
+        .find((entry) => entry.id === change.itemId) as { description?: string[] } | undefined;
+      return item?.description ?? [];
+    }
+    if (change.operation === 'update_project_description') {
+      const item = (sectionById(draft.content.sections, 'projects')?.items ?? [])
+        .find((entry) => entry.id === change.itemId) as { description?: string[] } | undefined;
+      return item?.description ?? [];
+    }
+    if (change.operation === 'update_skills') {
+      const item = (sectionById(draft.content.sections, 'skills')?.items ?? [])[0] as { tags?: string[] } | undefined;
+      return item?.tags ?? [];
+    }
+    if (change.operation === 'update_achievement_description') {
+      const item = (sectionById(draft.content.sections, 'achievements')?.items ?? [])
+        .find((entry) => entry.id === change.itemId) as { description?: string } | undefined;
+      return item?.description ?? '';
+    }
+    return '';
+  };
+
+  const applyProposalChange = (draft: ResumeDocument, proposal: AIProposal): ResumeDocument => {
+    const updated = structuredClone(draft);
+    const change = proposal.change;
+
+    if (change.operation === 'update_summary') {
+      const section = sectionById(updated.content.sections, 'summary');
+      const item = section?.items.find((entry) => entry.id === change.itemId) as { text?: string } | undefined;
+      if (item && typeof change.text === 'string') item.text = change.text;
+    } else if (change.operation === 'update_experience_description') {
+      const section = sectionById(updated.content.sections, 'experience');
+      const item = section?.items.find((entry) => entry.id === change.itemId) as { description?: string[] } | undefined;
+      if (item && Array.isArray(change.description)) item.description = [...change.description];
+    } else if (change.operation === 'update_project_description') {
+      const section = sectionById(updated.content.sections, 'projects');
+      const item = section?.items.find((entry) => entry.id === change.itemId) as { description?: string[] } | undefined;
+      if (item && Array.isArray(change.description)) item.description = [...change.description];
+    } else if (change.operation === 'update_skills') {
+      const section = sectionById(updated.content.sections, 'skills');
+      const item = section?.items[0] as { tags?: string[] } | undefined;
+      if (item && Array.isArray(change.tags)) item.tags = [...change.tags];
+    } else if (change.operation === 'update_achievement_description') {
+      const section = sectionById(updated.content.sections, 'achievements');
+      const item = section?.items.find((entry) => entry.id === change.itemId) as { description?: string } | undefined;
+      if (item && typeof change.description === 'string') item.description = change.description;
+    }
+    return updated;
+  };
+
   const submitAiEdit = async () => {
     if (!resume || aiBusy) return;
     if (!aiInstruction.trim()) {
@@ -589,6 +647,7 @@ const BuildResume = () => {
     setAiError(null);
     setAiPreview(null);
     setIsAiPreviewStale(false);
+    const generationSnapshot = structuredClone(resume);
     aiDraftRevisionAtStart.current = aiDraftRevision.current;
     aiDraftHash.current = contentHash(resume);
     setAiStatus('Generating a resume edit...');
@@ -604,6 +663,19 @@ const BuildResume = () => {
         || aiDraftHash.current !== contentHash(resume);
       setAiPreview(result);
       setIsAiPreviewStale(isStale);
+      const change = result.patch.change;
+      const proposalId = `${change.operation}:${change.itemId || 'skills'}`;
+      setAiProposals((current) => [
+        ...current.filter((proposal) => proposal.id !== proposalId),
+        {
+          id: proposalId,
+          resumeId: resume.id,
+          stale: isStale,
+          explanation: result.explanation,
+          change,
+          original: getProposalOriginal(generationSnapshot, change),
+        },
+      ]);
       setAiStatus(isStale
         ? 'The draft changed while AI was generating. This proposal is stale; review it or rerun on the latest draft.'
         : 'Edit ready for review.');
@@ -633,6 +705,31 @@ const BuildResume = () => {
     }
   };
 
+  const acceptAiProposal = (proposal: AIProposal) => {
+    if (!resume || proposal.resumeId !== resume.id || proposal.stale) {
+      setAiError('This AI proposal is stale or belongs to another resume.');
+      return;
+    }
+    setAiUndoSnapshot(structuredClone(resume));
+    setResume((current) => current ? applyProposalChange(current, proposal) : current);
+    setAiProposals((current) => current.filter((entry) => entry.id !== proposal.id));
+    if (aiPreview && aiPreview.patch.change.operation === proposal.change.operation
+      && aiPreview.patch.change.itemId === proposal.change.itemId) {
+      setAiPreview(null);
+    }
+    invalidateLayoutArtifacts();
+    setAiStatus('AI edit applied. Save when you are ready.');
+  };
+
+  const rejectAiProposal = (proposal: AIProposal) => {
+    setAiProposals((current) => current.filter((entry) => entry.id !== proposal.id));
+    if (aiPreview && aiPreview.patch.change.operation === proposal.change.operation
+      && aiPreview.patch.change.itemId === proposal.change.itemId) {
+      setAiPreview(null);
+    }
+    setAiStatus('AI proposal rejected.');
+  };
+
   const applyAiPreview = () => {
     if (!resume || !aiPreview || isAiPreviewStale) {
       setAiError(isAiPreviewStale
@@ -640,11 +737,12 @@ const BuildResume = () => {
         : 'No AI edit is available to apply.');
       return;
     }
-    setAiUndoSnapshot(structuredClone(resume));
-    setResume(structuredClone(aiPreview.updatedResume));
-    invalidateLayoutArtifacts();
-    setAiPreview(null);
-    setAiStatus('AI edit applied. Save when you are ready.');
+    const proposal = aiProposals.find((entry) =>
+      entry.resumeId === resume.id
+      && entry.change.operation === aiPreview.patch.change.operation
+      && entry.change.itemId === aiPreview.patch.change.itemId,
+    );
+    if (proposal) acceptAiProposal(proposal);
   };
 
   const undoAiEdit = () => {
@@ -657,6 +755,10 @@ const BuildResume = () => {
 
   const generatePdf = async () => {
     if (!resume) return;
+    if (!layoutPlan) {
+      setPdfError('Resume layout is still updating. Please wait before previewing the PDF.');
+      return;
+    }
 
     // Clear stale preview state before starting a new render,
     // so the user never sees the previous PDF while loading.
@@ -723,7 +825,7 @@ const BuildResume = () => {
                     <span style={{ cursor: 'default' }}>{resume.name || 'Untitled Resume'}</span>
                     <Button size="small" type="text" icon={<EditOutlined />} onClick={openRename} aria-label="Rename resume" />
                   </Typography.Title>
-                  <Button type="primary" icon={<FilePdfOutlined />} onClick={generatePdf} loading={isPdfLoading}>
+                  <Button type="primary" icon={<FilePdfOutlined />} onClick={generatePdf} loading={isPdfLoading} disabled={!layoutPlan}>
                     {isPdfLoading ? 'Preparing PDF...' : 'Preview PDF'}
                   </Button>
                   <Button icon={<SaveOutlined />} onClick={saveCurrentResume}>Save</Button>
@@ -874,6 +976,7 @@ const BuildResume = () => {
                                   size="small"
                                   onClick={() => {
                                     setAiPreview(null);
+                                    setAiProposals([]);
                                     setAiStatus('AI edit discarded.');
                                   }}
                                 >
@@ -1015,6 +1118,9 @@ const BuildResume = () => {
                     onChange={updateResumeValue}
                     onSelectEditor={setEditorSelection}
                     onLayoutPlanChange={setLayoutPlan}
+                    aiProposals={aiProposals}
+                    onAcceptAiProposal={acceptAiProposal}
+                    onRejectAiProposal={rejectAiProposal}
                   />
                 </div>
               </main>

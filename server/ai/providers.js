@@ -35,24 +35,36 @@ class GeminiProvider {
 
   async generateEdit({ systemPrompt, resume, instruction }) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`;
-    const response = await timeoutFetch(url, {
+    const generationConfig = {
+      responseMimeType: 'application/json',
+      maxOutputTokens: Number(process.env.AI_MAX_OUTPUT_TOKENS || 800),
+      temperature: 0.2,
+    };
+    const payload = {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{
+        role: 'user',
+        parts: [{ text: `RESUME_CONTEXT:\n${JSON.stringify(resume)}\n\nINSTRUCTION:\n${instruction}` }],
+      }],
+      generationConfig,
+    };
+    let response;
+    try {
+      response = await timeoutFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{
-          role: 'user',
-          parts: [{ text: `RESUME_CONTEXT:\n${JSON.stringify(resume)}\n\nINSTRUCTION:\n${instruction}` }],
-        }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          maxOutputTokens: Number(process.env.AI_MAX_OUTPUT_TOKENS || 800),
-          temperature: 0.2,
-        },
-      }),
-    }, this.timeoutMs);
+        body: JSON.stringify(payload),
+      }, this.timeoutMs);
+    } catch (error) {
+      error.providerDiagnostics = { payload, generationConfig, responseStatus: error.statusCode || null };
+      throw error;
+    }
 
-    if (!response.ok) throw await parseProviderError(response);
+    if (!response.ok) {
+      const error = await parseProviderError(response);
+      error.providerDiagnostics = { payload, generationConfig, responseStatus: response.status };
+      throw error;
+    }
     const data = await response.json();
     const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
     if (!text) {
@@ -63,6 +75,11 @@ class GeminiProvider {
     }
     return {
       text,
+      providerDiagnostics: {
+        payload,
+        generationConfig,
+        responseStatus: response.status,
+      },
       usage: data.usageMetadata ? {
         inputTokens: data.usageMetadata.promptTokenCount,
         outputTokens: data.usageMetadata.candidatesTokenCount,
@@ -95,7 +112,22 @@ class OpenRouterProvider {
   }
 
   async generateEdit({ systemPrompt, resume, instruction }) {
-    const response = await timeoutFetch('https://openrouter.ai/api/v1/chat/completions', {
+    const generationConfig = {
+      response_format: { type: 'json_object' },
+      max_tokens: Number(process.env.AI_MAX_OUTPUT_TOKENS || 800),
+      temperature: 0.2,
+    };
+    const payload = {
+      model: this.model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: `RESUME_CONTEXT:\n${JSON.stringify(resume)}\n\nINSTRUCTION:\n${instruction}` },
+      ],
+      ...generationConfig,
+    };
+    let response;
+    try {
+      response = await timeoutFetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
@@ -103,19 +135,18 @@ class OpenRouterProvider {
         'HTTP-Referer': process.env.APP_URL || 'http://localhost:5173',
         'X-Title': 'Resume Maker',
       },
-      body: JSON.stringify({
-        model: this.model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: `RESUME_CONTEXT:\n${JSON.stringify(resume)}\n\nINSTRUCTION:\n${instruction}` },
-        ],
-        response_format: { type: 'json_object' },
-        max_tokens: Number(process.env.AI_MAX_OUTPUT_TOKENS || 800),
-        temperature: 0.2,
-      }),
-    }, this.timeoutMs);
+        body: JSON.stringify(payload),
+      }, this.timeoutMs);
+    } catch (error) {
+      error.providerDiagnostics = { payload, generationConfig, responseStatus: error.statusCode || null };
+      throw error;
+    }
 
-    if (!response.ok) throw await parseProviderError(response);
+    if (!response.ok) {
+      const error = await parseProviderError(response);
+      error.providerDiagnostics = { payload, generationConfig, responseStatus: response.status };
+      throw error;
+    }
     const data = await response.json();
     const text = data.choices?.[0]?.message?.content?.trim();
     if (!text) {
@@ -126,6 +157,11 @@ class OpenRouterProvider {
     }
     return {
       text,
+      providerDiagnostics: {
+        payload,
+        generationConfig,
+        responseStatus: response.status,
+      },
       usage: data.usage ? {
         inputTokens: data.usage.prompt_tokens,
         outputTokens: data.usage.completion_tokens,

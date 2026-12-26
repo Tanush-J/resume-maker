@@ -194,7 +194,6 @@ export interface ResumeDesignOverrides {
   sectionSpacing?: number;
   itemSpacing?: number;
   sidebarWidth?: number;
-  columnGap?: number;
 }
 
 export interface ResumeDocument {

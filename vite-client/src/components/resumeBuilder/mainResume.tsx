@@ -15,6 +15,7 @@ import type { SerializedLayoutPlan } from './layout';
 import type { EditorSelection } from './resumeEditorPopover';
 import { MeasuredResumePages } from './layoutComponents';
 import { getEffectiveDesignOverrides, getTemplateAdapter } from './templates';
+import type { AIProposal } from './aiService';
 import './mainResume.css';
 
 // Side-effect imports — register the adapters into the registry.
@@ -26,9 +27,20 @@ interface MainResumeProps {
   onChange: (path: string, value: string | number | string[] | null | undefined) => void;
   onSelectEditor?: (selection: EditorSelection) => void;
   onLayoutPlanChange?: (plan: SerializedLayoutPlan) => void;
+  aiProposals?: AIProposal[];
+  onAcceptAiProposal?: (proposal: AIProposal) => void;
+  onRejectAiProposal?: (proposal: AIProposal) => void;
 }
 
-const MainResume = ({ resume, onChange, onSelectEditor, onLayoutPlanChange }: MainResumeProps) => {
+const MainResume = ({
+  resume,
+  onChange,
+  onSelectEditor,
+  onLayoutPlanChange,
+  aiProposals,
+  onAcceptAiProposal,
+  onRejectAiProposal,
+}: MainResumeProps) => {
   const adapter = getTemplateAdapter(resume.templateId);
   const { definition } = adapter;
   const designOverrides = getEffectiveDesignOverrides(definition, resume.designOverrides);
@@ -43,9 +55,21 @@ const MainResume = ({ resume, onChange, onSelectEditor, onLayoutPlanChange }: Ma
     },
   };
 
-  const headerBlock = adapter.createHeaderBlock(resume, { onChange, onSelectEditor });
+  const headerBlock = adapter.createHeaderBlock(resume, {
+    onChange,
+    onSelectEditor,
+    aiProposals,
+    onAcceptAiProposal,
+    onRejectAiProposal,
+  });
 
-  const regions = adapter.createLayoutRegions(resume, { onChange, onSelectEditor });
+  const regions = adapter.createLayoutRegions(resume, {
+    onChange,
+    onSelectEditor,
+    aiProposals,
+    onAcceptAiProposal,
+    onRejectAiProposal,
+  });
 
   return (
     <MeasuredResumePages

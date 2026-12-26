@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { sanitizeResume, sanitizeInstruction } = require('../ai/privacy');
 const { validatePatch } = require('../ai/schema');
+const { getPromptLogLevel, sanitizeDiagnosticValue } = require('../ai/diagnostics');
 
 const sampleResume = {
   schemaVersion: 2,
@@ -127,4 +128,40 @@ test('AI patch validation rejects extra operation keys', () => {
     }),
     (error) => error.code === 'INVALID_AI_OPERATION',
   );
+});
+
+test('AI diagnostic logging defaults and fail-closed sanitization', () => {
+  const previousEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    AI_PROMPT_LOGGING: process.env.AI_PROMPT_LOGGING,
+    AI_PROMPT_LOG_LEVEL: process.env.AI_PROMPT_LOG_LEVEL,
+  };
+  try {
+    process.env.NODE_ENV = 'development';
+    delete process.env.AI_PROMPT_LOGGING;
+    delete process.env.AI_PROMPT_LOG_LEVEL;
+    assert.equal(getPromptLogLevel(), 'full');
+
+    process.env.NODE_ENV = 'production';
+    delete process.env.AI_PROMPT_LOGGING;
+    assert.equal(getPromptLogLevel(), 'metadata');
+
+    process.env.AI_PROMPT_LOGGING = 'false';
+    assert.equal(getPromptLogLevel(), 'off');
+
+    const { sanitized, manager } = sanitizeResume(sampleResume);
+    const payload = {
+      authorization: 'Bearer secret',
+      model: 'gemini',
+      resume: sanitized,
+    };
+    const safe = sanitizeDiagnosticValue(payload, manager);
+    assert.equal(safe.authorization, undefined);
+    assert.equal(JSON.stringify(safe).includes('Rahul Sharma'), false);
+  } finally {
+    Object.entries(previousEnv).forEach(([key, value]) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+  }
 });
