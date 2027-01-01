@@ -82,9 +82,20 @@ FIREBASE_PRIVATE_KEY="...\n..."
 
 ## AI backend hardening
 
+- `server/ai/index.js` exposes `resumeAI.execute()` backed directly by `server/ai/application/executeResumeAI.js` and `server/ai/service.js`.
+- Route changes must preserve existing API contracts and response/error shapes (`server/ai/compatibility/errorAdapter.js`).
+- Evaluation commands: `npm run eval:ai` (50-case golden dataset) and `npm run eval:privacy` (labelled synthetic precision/recall benchmark).
+- AI orchestration stages live in `server/ai/application/`, `server/ai/prompts/`, `server/ai/providers.js`, and `server/ai/validation/`.
 - AI edits accept the authenticated user's current submitted draft; do not replace it with an older Firestore snapshot.
 - Resume PII uses the server-side two-pass sanitizer and instruction text uses the same placeholder registry.
 - Provider names are allowlisted (`gemini`, `openrouter`). Gemini keys use the `x-goog-api-key` header.
 - Patch responses are strict JSON objects; apply only the supported single operation after validating targets and resulting resume.
 - Never log resume content, prompts, provider payloads, API keys, or placeholder mappings.
 - AI prompt diagnostics are opt-in or environment-defaulted and must log only sanitized provider payloads; no raw resume, instruction, placeholder mapping, credentials, or hydrated response may reach logs.
+- `AI_PRIVACY_ENABLED=true` and `AI_PRIVACY_FAIL_CLOSED=true` keep external AI generation fail-closed on local privacy processing failures.
+- Local Node.js privacy engine (`server/ai/privacy/`, detector `node-v2`) runs in-process with no Docker or Python sidecar dependencies.
+- `AI_OBSERVABILITY_ENABLED=false` keeps cloud telemetry off by default; exports allowlisted metadata and trace-level Langfuse `userId` (Firebase UID) and `sessionId` (client editing session ID, falling back to `resumeId` on edits) only, never prompt/completion/resume/credential content. When enabled with `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`, `server.js` initializes `ai/observability/langfuse.js` (`@langfuse/tracing` + `@langfuse/otel` `NodeSDK`) after `dotenv` loads and flushes via `shutdownLangfuse()` on `SIGTERM`/`SIGINT`.
+- `AI_EVALUATION_ENABLED=false` and `AI_JUDGE_ENABLED=false` keep evaluation and LLM judging off by default; deterministic gates cannot be overridden.
+- `AI_PROVIDER_FALLBACK_ENABLED=false` prevents silent provider/key switching; BYO-key requests remain pinned to their selected provider.
+- `server/ai/service.js` is the single active AI orchestration implementation (no legacy fallback or `AI_V2_ENABLED` runtime switch exists). For incident recovery, revert the deployment or set `AI_SHARED_MONTHLY_REQUEST_LIMIT=0` while keeping `AI_PRIVACY_ENABLED=true` and `AI_PRIVACY_FAIL_CLOSED=true`.
+- Optional resume intelligence remains off unless `AI_RESUME_INTELLIGENCE_ENABLED=true`; technical terms use a local allowlist and do not replace deterministic safety checks.

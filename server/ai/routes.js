@@ -1,14 +1,22 @@
 'use strict';
 
 const express = require('express');
-const { editResume, getUsage, testProvider } = require('./service');
+const { resumeAI } = require('./index');
+const { adaptAiError } = require('./compatibility/errorAdapter');
+const { validateAiConfig } = require('./application/validateConfig');
+
+validateAiConfig(process.env);
 
 const createAiRouter = ({ authenticateRequest, db }) => {
   const router = express.Router();
 
   router.get('/usage', authenticateRequest, async (req, res) => {
     try {
-      const usage = await getUsage(db, req.user.uid);
+      const usage = await resumeAI.execute({
+        operation: 'usage',
+        db,
+        userId: req.user.uid,
+      });
       const limit = Number(process.env.AI_SHARED_MONTHLY_REQUEST_LIMIT || 10);
       const currentMonth = new Date().toISOString().slice(0, 7);
       const used = usage.month === currentMonth ? Number(usage.sharedUsed || 0) : 0;
@@ -19,9 +27,10 @@ const createAiRouter = ({ authenticateRequest, db }) => {
         sharedRemaining: Math.max(limit - used, 0),
       });
     } catch (error) {
-      return res.status(error.statusCode || 500).json({
-        code: error.code || 'AI_USAGE_FAILED',
-        message: error.message || 'Unable to load AI usage.',
+      const adapted = adaptAiError(error, 'AI_USAGE_FAILED', 'Unable to load AI usage.');
+      return res.status(adapted.statusCode).json({
+        code: adapted.code,
+        message: adapted.message,
       });
     }
   });
@@ -52,12 +61,20 @@ const createAiRouter = ({ authenticateRequest, db }) => {
           message: 'An API key is required to test the provider.',
         });
       }
-      const result = await testProvider({ provider, byokKey });
+      const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+      const result = await resumeAI.execute({
+        operation: 'testProvider',
+        userId: req.user.uid,
+        provider,
+        byokKey,
+        ...(sessionId ? { sessionId } : {}),
+      });
       return res.json(result);
     } catch (error) {
-      return res.status(error.statusCode || 500).json({
-        code: error.code || 'AI_PROVIDER_ERROR',
-        message: error.message || 'Unable to test the AI provider.',
+      const adapted = adaptAiError(error, 'AI_PROVIDER_ERROR', 'Unable to test the AI provider.');
+      return res.status(adapted.statusCode).json({
+        code: adapted.code,
+        message: adapted.message,
       });
     }
   });
@@ -85,20 +102,24 @@ const createAiRouter = ({ authenticateRequest, db }) => {
           message: 'A current resume draft is required.',
         });
       }
-      const result = await editResume({
+      const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+      const result = await resumeAI.execute({
+        operation: 'edit',
         db,
-        uid: req.user.uid,
+        userId: req.user.uid,
         resumeId: req.body?.resumeId,
         resume: req.body.resume,
         instruction: req.body?.instruction,
         provider,
         byokKey: byokKey || undefined,
+        ...(sessionId ? { sessionId } : {}),
       });
       return res.json(result);
     } catch (error) {
-      return res.status(error.statusCode || 500).json({
-        code: error.code || 'AI_REQUEST_FAILED',
-        message: error.message || 'Unable to complete the AI edit.',
+      const adapted = adaptAiError(error, 'AI_REQUEST_FAILED', 'Unable to complete the AI edit.');
+      return res.status(adapted.statusCode).json({
+        code: adapted.code,
+        message: adapted.message,
       });
     }
   });

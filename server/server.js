@@ -4,6 +4,7 @@ const path = require('path');
 const puppeteer = require('puppeteer');
 
 const { auth, db } = require('./firebase');
+const { initLangfuse, shutdownLangfuse } = require('./ai/observability/langfuse');
 const { getTemplateRenderer } = require('./templates/registry');
 const { validateResume, validateLayoutPlan, validateLimits } = require('./validation');
 const { getEmbeddedFontCss, validateFontAssets } = require('./fontAssets');
@@ -15,6 +16,9 @@ require('./templates/professional');
 
 // §19 — fail fast if required font assets are missing.
 validateFontAssets();
+
+// Initialize Langfuse OpenTelemetry tracing after dotenv has loaded env vars.
+initLangfuse();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -211,12 +215,14 @@ app.post('/api/resumes/:resumeId/pdf', authenticateRequest, async (req, res) => 
   }
 });
 
-// Graceful shutdown: close Puppeteer browser on process exit.
+// Graceful shutdown: flush Langfuse spans and close Puppeteer browser on process exit.
 process.on('SIGTERM', async () => {
+  await shutdownLangfuse().catch(() => {});
   if (browserInstance) await browserInstance.close().catch(() => {});
   process.exit(0);
 });
 process.on('SIGINT', async () => {
+  await shutdownLangfuse().catch(() => {});
   if (browserInstance) await browserInstance.close().catch(() => {});
   process.exit(0);
 });

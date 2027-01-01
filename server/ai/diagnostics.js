@@ -26,8 +26,9 @@ const getPromptLogLevel = () => {
 const sanitizeDiagnosticValue = (value, manager, depth = 0) => {
   if (depth > 20) throw new Error('Diagnostic payload nesting is too deep.');
   if (typeof value === 'string') {
-    let sanitized = sanitizeValue(value, manager);
-    for (const original of new Set(manager.mapping.values())) {
+    let sanitized = manager?.mapping ? sanitizeValue(value, manager) : value;
+    const originals = manager?.mapping ? new Set(manager.mapping.values()) : new Set();
+    for (const original of originals) {
       if (original && sanitized.includes(original)) {
         throw new Error('Unsanitized resume data was found in AI diagnostics.');
       }

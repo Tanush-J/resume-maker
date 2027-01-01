@@ -81,10 +81,10 @@ export const getAISettings = () =>
 export const getAIUsage = () =>
   requestJson('/api/ai/usage') as Promise<AIUsage>;
 
-export const testAIProvider = (provider: AIProvider, byokKey: string) =>
+export const testAIProvider = (provider: AIProvider, byokKey: string, sessionId?: string) =>
   requestJson('/api/ai/settings/test', {
     method: 'POST',
-    body: JSON.stringify({ provider, byokKey }),
+    body: JSON.stringify({ provider, byokKey, ...(sessionId ? { sessionId } : {}) }),
   }) as Promise<{ provider: AIProvider; mode: 'shared' | 'byok' }>;
 
 export const generateAIEdit = (
@@ -93,8 +93,16 @@ export const generateAIEdit = (
   provider: AIProvider,
   byokKey?: string,
   resume?: ResumeDocument,
+  sessionId?: string,
 ) =>
   requestJson('/api/ai/edit', {
     method: 'POST',
-    body: JSON.stringify({ resumeId, instruction, provider, byokKey, resume }),
+    body: JSON.stringify({
+      resumeId,
+      instruction,
+      provider,
+      byokKey,
+      resume,
+      ...(sessionId ? { sessionId } : {}),
+    }),
   }) as Promise<AIEditResult>;

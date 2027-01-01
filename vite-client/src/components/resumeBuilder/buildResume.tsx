@@ -205,6 +205,11 @@ const BuildResume = () => {
   const aiDraftRevision = useRef(0);
   const aiDraftHash = useRef('');
   const aiDraftRevisionAtStart = useRef<number | null>(null);
+  const aiSessionId = useRef<string>(crypto.randomUUID());
+
+  useEffect(() => {
+    aiSessionId.current = crypto.randomUUID();
+  }, [resumeId]);
 
   const contentHash = (value: ResumeDocument) =>
     JSON.stringify(value);
@@ -658,6 +663,7 @@ const BuildResume = () => {
         aiProvider,
         aiMode === 'byok' ? aiByokKey.trim() : undefined,
         structuredClone(resume),
+        aiSessionId.current,
       );
       const isStale = aiDraftRevisionAtStart.current !== aiDraftRevision.current
         || aiDraftHash.current !== contentHash(resume);
@@ -696,7 +702,7 @@ const BuildResume = () => {
     setAiTesting(true);
     setAiError(null);
     try {
-      await testAIProvider(aiProvider, aiByokKey.trim());
+      await testAIProvider(aiProvider, aiByokKey.trim(), aiSessionId.current);
       setAiStatus(`${aiProvider === 'gemini' ? 'Gemini' : 'OpenRouter'} key verified for this session.`);
     } catch (error) {
       setAiError(error instanceof Error ? error.message : 'Unable to verify the API key.');
