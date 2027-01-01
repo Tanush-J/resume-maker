@@ -5,7 +5,7 @@ import MainResume from './mainResume.tsx';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { auth } from '../../firebase';
-import { getResume, loadOrCreateResume, MAX_RESUME_NAME_LENGTH, renameResume, saveResume } from './resumeRepository';
+import { duplicateResume, getResume, loadOrCreateResume, MAX_RESUME_NAME_LENGTH, renameResume, saveResume } from './resumeRepository';
 import {
   createEmptySectionItem,
   type ResumeDesignOverrides,
@@ -31,6 +31,7 @@ import {
   Row,
   Select,
   Space,
+  Spin,
   Switch,
   Typography,
   message,
@@ -38,6 +39,7 @@ import {
 import {
   AppstoreOutlined,
   CloseOutlined,
+  CopyOutlined,
   DragOutlined,
   DownloadOutlined,
   FilePdfOutlined,
@@ -124,6 +126,7 @@ const BuildResume = () => {
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [isDuplicating, setIsDuplicating] = useState(false);
 
   // Drag sensor: require a small movement before a drag starts so plain
   // clicks on the row's buttons still work reliably.
@@ -150,6 +153,16 @@ const BuildResume = () => {
       setIsLoading(false);
       return;
     }
+
+    setIsLoading(true);
+    setError(null);
+    setEditorSelection(null);
+    setLayoutPlan(null);
+    setIsDuplicating(false);
+    setPdfUrl((currentUrl) => {
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+      return null;
+    });
 
     const loader = resumeId
       ? getResume(user.uid, resumeId)
@@ -179,6 +192,28 @@ const BuildResume = () => {
       void message.success('Resume saved');
     } catch {
       void message.error('Unable to save resume.');
+    }
+  };
+
+  const handleDuplicateCurrentResume = async () => {
+    if (!resume || isDuplicating) return;
+
+    setIsDuplicating(true);
+    try {
+      await saveResume(resume);
+    } catch {
+      setIsDuplicating(false);
+      void message.error('Unable to save current resume before duplicating.');
+      return;
+    }
+
+    try {
+      const duplicated = await duplicateResume(resume.id);
+      void message.success(`Duplicated as "${duplicated.name}"`);
+      navigate(`/resumes/${encodeURIComponent(duplicated.id)}/edit`);
+    } catch (dupError) {
+      setIsDuplicating(false);
+      void message.error(dupError instanceof Error ? dupError.message : 'Unable to duplicate resume.');
     }
   };
 
@@ -518,6 +553,7 @@ const BuildResume = () => {
 
   return (
       <>
+          <Spin spinning={isDuplicating} fullscreen tip="Duplicating resume..." />
           <div className="no-print" style={{ maxWidth: 960, margin: '0 auto', padding: '1rem 1.5rem' }}>
             <Flex vertical gap={16}>
               <Flex gap={12} wrap="wrap" align="center" justify="space-between">
@@ -541,6 +577,14 @@ const BuildResume = () => {
                   </Button>
                   <Button icon={<SaveOutlined />} onClick={saveCurrentResume}>
                     Save
+                  </Button>
+                  <Button
+                    icon={<CopyOutlined />}
+                    onClick={handleDuplicateCurrentResume}
+                    loading={isDuplicating}
+                    disabled={isDuplicating}
+                  >
+                    Duplicate
                   </Button>
                   <Button icon={<AppstoreOutlined />} onClick={() => setIsTemplatePickerOpen(true)}>
                     Change Template ({adapter?.definition.name ?? resume.templateId})
