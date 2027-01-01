@@ -7,6 +7,7 @@ const { auth, db } = require('./firebase');
 const { getTemplateRenderer } = require('./templates/registry');
 const { validateResume, validateLayoutPlan, validateLimits } = require('./validation');
 const { getEmbeddedFontCss, validateFontAssets } = require('./fontAssets');
+const { duplicateResumeForUser } = require('./duplicateResume');
 
 // Ensure templates are registered (side-effect imports).
 require('./templates/classic');
@@ -76,6 +77,26 @@ const authenticateRequest = async (req, res, next) => {
 };
 
 app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
+
+// ── Duplicate endpoint ───────────────────────────────────────────────────────
+
+app.post('/api/resumes/:resumeId/duplicate', authenticateRequest, async (req, res) => {
+  const { resumeId } = req.params;
+
+  try {
+    // Always derive userId from the verified Firebase ID token, never req.body.
+    const duplicated = await duplicateResumeForUser({
+      db,
+      userId: req.user.uid,
+      resumeId,
+    });
+    return res.status(201).json({ resume: duplicated });
+  } catch (error) {
+    const status = error.statusCode || 500;
+    console.error(`Resume duplication failed [${status}]:`, error.message || error);
+    return res.status(status).json({ message: error.message || 'Unable to duplicate resume.' });
+  }
+});
 
 // ── Puppeteer browser reuse (plan §24) ───────────────────────────────────────
 let browserInstance = null;
