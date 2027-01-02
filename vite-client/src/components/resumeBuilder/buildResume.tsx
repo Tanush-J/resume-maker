@@ -1,11 +1,11 @@
-// Auth state is handled globally via App.tsx -> Firebase onAuthStateChanged
+﻿// Auth state is handled globally via App.tsx -> Firebase onAuthStateChanged
 
 import classes from './buildResume.module.css';
 import MainResume from './mainResume.tsx';
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { auth } from '../../firebase';
-import { getResume, loadOrCreateResume, MAX_RESUME_NAME_LENGTH, renameResume, saveResume } from './resumeRepository';
+import { duplicateResume, getResume, loadOrCreateResume, MAX_RESUME_NAME_LENGTH, renameResume, saveResume } from './resumeRepository';
 import {
   createEmptySectionItem,
   type ResumeDesignOverrides,
@@ -32,6 +32,7 @@ import {
   Row,
   Select,
   Space,
+  Spin,
   Switch,
   Typography,
   message,
@@ -39,6 +40,7 @@ import {
 import {
   AppstoreOutlined,
   CloseOutlined,
+  CopyOutlined,
   DragOutlined,
   DownloadOutlined,
   DownOutlined,
@@ -187,6 +189,7 @@ const BuildResume = () => {
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [isDuplicating, setIsDuplicating] = useState(false);
 
   const [aiInstruction, setAiInstruction] = useState('');
   const [aiProvider, setAiProvider] = useState<AIProvider>('gemini');
@@ -265,6 +268,7 @@ const BuildResume = () => {
       return;
     }
 
+    setIsDuplicating(false);
     const loader = resumeId
       ? getResume(user.uid, resumeId)
       : loadOrCreateResume(user.uid);
@@ -293,6 +297,28 @@ const BuildResume = () => {
       void message.success('Resume saved');
     } catch {
       void message.error('Unable to save resume.');
+    }
+  };
+
+  const handleDuplicateCurrentResume = async () => {
+    if (!resume || isDuplicating) return;
+
+    setIsDuplicating(true);
+    try {
+      await saveResume(resume);
+    } catch {
+      setIsDuplicating(false);
+      void message.error('Unable to save current resume before duplicating.');
+      return;
+    }
+
+    try {
+      const duplicated = await duplicateResume(resume.id);
+      void message.success(`Duplicated as "${duplicated.name}"`);
+      navigate(`/resumes/${encodeURIComponent(duplicated.id)}/edit`);
+    } catch (dupError) {
+      setIsDuplicating(false);
+      void message.error(dupError instanceof Error ? dupError.message : 'Unable to duplicate resume.');
     }
   };
 
@@ -822,6 +848,7 @@ const BuildResume = () => {
 
   return (
       <>
+          <Spin spinning={isDuplicating} fullscreen tip="Duplicating resume..." />
           <div className={classes.page}>
             <div className={`no-print ${classes.toolbar}`}>
               <Flex gap={12} wrap="wrap" align="center" justify="space-between">
@@ -835,6 +862,14 @@ const BuildResume = () => {
                     {isPdfLoading ? 'Preparing PDF...' : 'Preview PDF'}
                   </Button>
                   <Button icon={<SaveOutlined />} onClick={saveCurrentResume}>Save</Button>
+                  <Button
+                    icon={<CopyOutlined />}
+                    onClick={handleDuplicateCurrentResume}
+                    loading={isDuplicating}
+                    disabled={isDuplicating}
+                  >
+                    Duplicate
+                  </Button>
                   <Button icon={<AppstoreOutlined />} onClick={() => setIsTemplatePickerOpen(true)}>
                     Change Template ({adapter?.definition.name ?? resume.templateId})
                   </Button>

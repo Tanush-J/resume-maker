@@ -5,6 +5,7 @@ import { auth } from '../../firebase';
 import {
   createResume,
   deleteResume,
+  duplicateResume,
   listResumes,
   renameResume,
 } from '../../components/resumeBuilder/resumeRepository';
@@ -34,6 +35,7 @@ import {
   message,
 } from 'antd';
 import {
+  CopyOutlined,
   DeleteOutlined,
   EditOutlined,
   FileAddOutlined,
@@ -66,6 +68,7 @@ const Dashboard: React.FC = () => {
   const [authIntent, setAuthIntent] = useState<AuthIntent>(null);
   const [pendingTemplate, setPendingTemplate] = useState<ResumeTemplateDefinition | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const availableTemplates = listTemplates();
 
@@ -159,6 +162,23 @@ const Dashboard: React.FC = () => {
     } catch (err) {
       console.error('Failed to delete resume:', err);
       void message.error('Unable to delete resume.');
+    }
+  };
+
+  const handleDuplicateResume = async (resumeId: string) => {
+    const user = currentUser || auth.currentUser;
+    if (!user || duplicatingId !== null) return;
+
+    try {
+      setDuplicatingId(resumeId);
+      const duplicated = await duplicateResume(resumeId);
+      await loadUserResumes(user.uid);
+      void message.success(`Duplicated as "${duplicated.name}"`);
+    } catch (err) {
+      console.error('Failed to duplicate resume:', err);
+      void message.error(err instanceof Error ? err.message : 'Unable to duplicate resume.');
+    } finally {
+      setDuplicatingId(null);
     }
   };
 
@@ -405,37 +425,6 @@ const Dashboard: React.FC = () => {
               <Col key={item.id} xs={24} sm={12} md={8}>
                 <Card
                   hoverable
-                  actions={[
-                    <Button
-                      key="edit"
-                      type="link"
-                      icon={<EditOutlined />}
-                      onClick={() => navigate(`/resumes/${encodeURIComponent(item.id)}/edit`)}
-                    >
-                      Open
-                    </Button>,
-                    <Popconfirm
-                      key="delete"
-                      title="Delete this resume?"
-                      description="This action cannot be undone."
-                      okText="Delete"
-                      cancelText="Cancel"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={() => handleDeleteResume(item.id)}
-                    >
-                      <Button type="link" danger icon={<DeleteOutlined />}>
-                        Delete
-                      </Button>
-                    </Popconfirm>,
-                    <Button
-                      key="rename"
-                      type="link"
-                      icon={<EditOutlined />}
-                      onClick={() => openRenameModal(item)}
-                    >
-                      Rename
-                    </Button>,
-                  ]}
                 >
                   {/* Template placeholder preview */}
                   <div
@@ -474,6 +463,61 @@ const Dashboard: React.FC = () => {
                       Updated {formatDate(item.updatedAt)}
                     </Text>
                   </Flex>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+                      gap: 8,
+                      marginTop: 16,
+                      paddingTop: 12,
+                      borderTop: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <Button
+                      type="link"
+                      icon={<EditOutlined />}
+                      onClick={() => navigate(`/resumes/${encodeURIComponent(item.id)}/edit`)}
+                      style={{ width: '100%', minWidth: 0, paddingInline: 8 }}
+                    >
+                      Open
+                    </Button>
+                    <Popconfirm
+                      title="Delete this resume?"
+                      description="This action cannot be undone."
+                      okText="Delete"
+                      cancelText="Cancel"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => handleDeleteResume(item.id)}
+                    >
+                      <Button
+                        type="link"
+                        danger
+                        icon={<DeleteOutlined />}
+                        style={{ width: '100%', minWidth: 0, paddingInline: 8 }}
+                      >
+                        Delete
+                      </Button>
+                    </Popconfirm>
+                    <Button
+                      type="link"
+                      icon={<EditOutlined />}
+                      onClick={() => openRenameModal(item)}
+                      style={{ width: '100%', minWidth: 0, paddingInline: 8 }}
+                    >
+                      Rename
+                    </Button>
+                    <Button
+                      type="link"
+                      icon={<CopyOutlined />}
+                      loading={duplicatingId === item.id}
+                      disabled={duplicatingId !== null && duplicatingId !== item.id}
+                      onClick={() => handleDuplicateResume(item.id)}
+                      style={{ width: '100%', minWidth: 0, paddingInline: 8 }}
+                    >
+                      Duplicate
+                    </Button>
+                  </div>
                 </Card>
               </Col>
             );

@@ -236,3 +236,35 @@ export const renameResume = async (ownerId: string, resumeId: string, name: stri
     updatedAt: new Date().toISOString(),
   });
 };
+
+const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
+export const duplicateResume = async (resumeId: string): Promise<ResumeDocument> => {
+  const user = auth.currentUser;
+  if (!user) {
+    const error = new Error('Authentication required.') as Error & { code?: string };
+    error.code = 'auth/unauthenticated';
+    throw error;
+  }
+
+  const token = await user.getIdToken();
+  const response = await fetch(`${apiUrl}/api/resumes/${encodeURIComponent(resumeId)}/duplicate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(body?.message || 'Unable to duplicate resume.');
+  }
+
+  const data = (await response.json()) as { resume?: ResumeDocument };
+  if (!data?.resume?.id) {
+    throw new Error('Invalid duplicate resume response from server.');
+  }
+
+  return data.resume;
+};
